@@ -1,0 +1,1143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<title>Weekly morbidity register</title>
+<meta name="claude:search" content="A tool for a surgical department's weekly morbidity meeting at St. Francis Hospital Nsambya. Clinicians enter each discharged patient's arrival, clerking, working and final diagnosis times, complications graded by Clavien-Dindo, and a discharge plan checklist; the tool works out the time intervals against targets, builds the weekly register, summary indicators and action log, and exports Excel, CSV and a printable report. Clinical audit form, M&amp;M register and quality improvement tracker, laid out like a sports league dashboard: deep green header, cream background, white cards, red pill tabs, coloured result chips and a shareable summary image.">
+<!--
+  Weekly Surgical Morbidity Reporting Tool
+  Department of Surgery, St. Francis Hospital Nsambya
+  Morbidity only (no mortality audit). Complications graded by Clavien-Dindo.
+
+  HOW TO USE
+  - Open this one file in any browser (Chrome, Edge, Firefox, Safari), on a phone or a computer.
+    It needs no internet and no installation.
+  - Entries are saved in this browser on this device. Use "Back up all data" every Friday and keep
+    the backup file safe; "Restore from backup" loads it on another device or after clearing the browser.
+  - Exports: register CSV, a multi-sheet Excel workbook (.xlsx), and a printable weekly report.
+  - Record hospital inpatient numbers only, never patient names.
+
+  The same file also runs as the online register page on claude.ai, where entries are shared
+  between devices and colleagues through the page's database.
+
+  WEBSITE VERSION
+  - Hosted as a plain web page (for example on GitHub Pages). Fill in FIREBASE and ADMINS below.
+  - Colleagues sign in with Google. Only emails on the member list (managed by an admin under
+    Targets and data → Members) can read or add entries. Access is enforced by firestore.rules.
+  - Entries sync through Firebase Firestore and stay available offline on each phone.
+  Week = Friday to Thursday; presented the following Friday.
+  Version 1.2 · 14 Dec 2026 (league-dashboard look, shareable summary image)
+-->
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f3f1ec,#0d1310);--card:light-dark(#fff,#161e1a);--ink:light-dark(#18201c,#e7eee9);--mut:light-dark(#66726b,#9eb0a6);--line:light-dark(#e7e3db,#27332c);--panel:light-dark(#f7f5f0,#1c2621);--band:light-dark(#1d5b37,#133d26);--acc:light-dark(#1d5b37,#6fcf97);--onacc:light-dark(#fff,#062615);--red:light-dark(#c8102e,#ff6b7c);--cta:light-dark(#c8102e,#d42a42);--amb:light-dark(#8a5800,#f0b64a);--ok:light-dark(#1e6b3a,#73cf8f);--okc:light-dark(#1e6b3a,#2f8a4f);--badc:light-dark(#c8102e,#c42a3d);--ndc:light-dark(#8d948f,#56615a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+@supports not (color:light-dark(#000,#fff)){:root{color-scheme:light;--bg:#f3f1ec;--card:#fff;--ink:#18201c;--mut:#66726b;--line:#e7e3db;--panel:#f7f5f0;--band:#1d5b37;--acc:#1d5b37;--onacc:#fff;--red:#c8102e;--cta:#c8102e;--amb:#8a5800;--ok:#1e6b3a;--okc:#1e6b3a;--badc:#c8102e;--ndc:#8d948f}}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;overflow-x:clip}
+h1,h2,h3{line-height:1.1;margin:0}
+button,input,select,textarea{font:inherit;color:inherit}
+.wrap{max-width:1000px;margin:0 auto;padding-left:max(14px,3vw);padding-right:max(14px,3vw)}
+.scroll{overflow-x:auto}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+:focus-visible{outline:3px solid color-mix(in srgb,var(--acc) 55%,transparent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* green header band */
+.band{background:var(--band);color:#fff}
+.hdr{display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"logo ttl umu" "logo meta umu";gap:12px 18px;align-items:center;padding-top:24px;padding-bottom:28px}
+.logo{grid-area:logo;display:block;height:72px;width:auto;background:#fff;border-radius:12px;padding:6px 10px;box-sizing:content-box;box-shadow:0 1px 3px rgba(0,0,0,.18)}
+.ttl{grid-area:ttl}
+.logo2{grid-area:umu;justify-self:end}
+.meta{grid-area:meta;display:flex;flex-wrap:wrap;gap:10px 14px;justify-content:center;align-items:center}
+.ttl{text-align:center}
+.ttl h1{font-size:clamp(21px,3.6vw,34px);font-weight:800;letter-spacing:-.01em}
+.ttl p{margin:8px 0 0;font-size:14px;opacity:.88}
+.pill{display:inline-flex;align-items:center;gap:9px;padding:7px 14px 7px 12px;border-radius:999px;background:rgba(255,255,255,.15);font-size:13px;line-height:1.25}
+.pill i{width:8px;height:8px;border-radius:50%;background:#ff4d63;flex:none}
+.pill b{display:block;font-weight:600}
+.pill small{display:block;opacity:.85;font-size:13px}
+.pill small:empty{display:none}
+.pill.dev{background:#f0b64a;color:#2a1b00}
+.pill.dev i{background:#2a1b00}
+.by{font-size:14px;line-height:1.3}
+.by b{display:block;font-size:16px;font-weight:700}
+.acct{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:13px;opacity:.95;overflow-wrap:anywhere}
+.acct[hidden]{display:none}
+.hbtn{min-height:40px;padding:0 16px;border-radius:10px;border:1px solid rgba(255,255,255,.6);background:transparent;color:#fff;font-weight:600;cursor:pointer}
+.hbtn:hover{background:rgba(255,255,255,.12)}
+@media(max-width:620px){.hdr{grid-template-columns:auto auto;justify-content:space-between;grid-template-areas:"logo umu" "ttl ttl" "meta meta";padding-top:14px;padding-bottom:22px}.logo{height:54px;padding:5px 7px}}
+@media(max-width:360px){.logo{height:48px}}
+
+/* cards */
+.top{padding-top:18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;margin:0 0 16px;box-shadow:0 1px 2px rgba(20,30,25,.05)}
+.ch{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between;margin-bottom:6px}
+.ch h2,fieldset.card>legend{font-size:14px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--mut)}
+.note{color:var(--mut);font-size:14px;margin:4px 0 14px;max-width:75ch}
+.wk{display:flex;align-items:center;gap:10px}
+.wk button{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--card);font-size:22px;line-height:1;cursor:pointer}
+.wk button:hover{border-color:var(--acc)}
+.wk b{display:block;font-size:15px;white-space:nowrap}
+.wk small{display:block;color:var(--mut);font-size:13px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(8.5em,100%),1fr));gap:10px}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.kpi b{display:block;font-size:clamp(26px,3.6vw,34px);font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+.kpi span{display:block;font-size:14px;margin-top:7px;font-weight:600;line-height:1.3}
+.kpi small{display:block;font-size:13px;color:var(--mut)}
+
+/* red pill tabs */
+.tabs{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 92%,transparent);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);padding:10px 0}
+.pills{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none}
+.pills::-webkit-scrollbar{display:none}
+.tab{flex:none;min-height:44px;padding:0 16px;border:1px solid var(--line);border-radius:999px;background:var(--card);cursor:pointer;font-weight:600;font-size:15px}
+.tab:hover{border-color:var(--cta)}
+.tab[aria-selected=true]{background:var(--cta);border-color:var(--cta);color:#fff}
+.ct{font-weight:500;opacity:.85}
+.notice{background:color-mix(in srgb,#f0b64a 24%,var(--bg));border-block:1px solid var(--line);font-size:15px}
+.notice .wrap{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding-block:10px}
+
+main{padding-top:6px;padding-bottom:20px}
+.tool{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px}
+.tool input[type=search]{flex:1 1 14em;max-width:22em}
+.btn{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-weight:600;white-space:nowrap}
+.btn:hover{border-color:var(--acc)}
+.btn.pri{background:var(--cta);border-color:var(--cta);color:#fff}
+.btn.pri:hover{filter:brightness(1.08)}
+.btn.sm{min-height:36px;padding:0 12px;font-size:14px}
+.btn.warn{color:var(--red)}
+fieldset.card{min-inline-size:0}
+fieldset.card>legend{float:left;width:100%;padding:0;margin:0 0 14px}
+fieldset.card>legend+*{clear:both}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(14em,100%),1fr));gap:14px 16px}
+.f{display:flex;flex-direction:column;gap:6px}
+.f>span{font-size:14px;font-weight:600}
+input:not([type=radio]):not([type=checkbox]),select,textarea{min-height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);font-size:16px;width:100%}
+textarea{min-height:76px;resize:vertical}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg label{position:relative;cursor:pointer}
+.seg input{position:absolute;opacity:0;inset:0;margin:0}
+.seg span{display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border:1px solid var(--line);border-radius:999px;font-size:15px;background:var(--card)}
+.seg input:checked+span{background:var(--acc);border-color:var(--acc);color:var(--onacc);font-weight:700}
+.seg input:checked+span[data-c=Red]{background:var(--badc);border-color:var(--badc);color:#fff}
+.seg input:checked+span[data-c=Yellow]{background:#e3a400;border-color:#e3a400;color:#211600}
+.seg input:checked+span[data-c=Green]{background:var(--okc);border-color:var(--okc);color:#fff}
+.seg input:focus-visible+span{outline:3px solid color-mix(in srgb,var(--acc) 55%,transparent);outline-offset:2px}
+.chk{display:grid;gap:4px}
+.chk label{display:flex;gap:10px;align-items:center;min-height:40px;cursor:pointer}
+.chk input,.one input{width:22px;height:22px;accent-color:var(--acc);flex:none}
+.one{display:flex;gap:10px;align-items:center;min-height:44px;font-weight:600}
+
+/* standings-style tables and result chips */
+table{border-collapse:collapse;width:100%;font-size:15px}
+th{text-align:left;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut);font-weight:600;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:bottom}
+td{padding:12px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
+tbody tr:last-child td{border-bottom:0}
+td.r,th.r{text-align:right}
+.chip{display:inline-flex;align-items:center;justify-content:center;min-width:26px;height:26px;padding:0 8px;border-radius:6px;font-size:13px;font-weight:700;color:#fff;background:var(--ndc);white-space:nowrap;font-variant-numeric:tabular-nums}
+.chip.ok{background:var(--okc);color:#fff}.chip.bad{background:var(--badc);color:#fff}
+.cc{display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center}.chip.amb{background:#d99400;color:#211600}
+.rk{font-weight:700;color:var(--mut)}
+.bad{color:var(--red);font-weight:700}
+.good{color:var(--ok);font-weight:600}
+.warnc{color:var(--amb);font-weight:700}
+.dim{color:var(--mut)}
+tr.row{cursor:pointer}
+tr.row:hover{background:var(--panel)}
+.linkb{background:none;border:0;padding:0;font-weight:700;color:var(--acc);cursor:pointer;text-decoration:underline;text-underline-offset:3px;min-height:32px}
+.empty{border:1px dashed var(--line);border-radius:12px;padding:24px;color:var(--mut);background:var(--panel)}
+@media(max-width:700px){.stack thead{display:none}.stack tr{display:grid;padding:10px 0;border-bottom:1px solid var(--line)}.stack tbody tr:last-child{border-bottom:0}.stack td{display:flex;justify-content:space-between;align-items:center;gap:12px;border:0;padding:3px 0;text-align:right}.stack td::before{content:attr(data-l);color:var(--mut);font-size:14px;font-weight:400;text-align:left;flex:none;max-width:55%}.stack td:empty,.stack td.rk{display:none}.stack .cc{justify-content:flex-end}}
+
+/* patient form */
+.fhead{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:baseline;justify-content:space-between;margin:6px 0 12px}
+.fhead h2{font-size:clamp(22px,3vw,30px);font-weight:800}
+.tl{display:grid;gap:8px}
+.tlr{display:grid;grid-template-columns:11em minmax(0,1.2fr) minmax(0,1fr) auto;gap:8px;align-items:center}
+.tlk{font-weight:600;font-size:15px}
+@media(max-width:700px){.tlr{grid-template-columns:minmax(0,1fr) auto;padding-bottom:8px;border-bottom:1px solid var(--line)}.tlk{grid-column:1/-1}.tlr input[id^=t-]{grid-column:1/-1}}
+.strip{margin-top:16px;background:var(--panel);border-radius:12px;padding:4px 12px}
+.comp{border:1px solid var(--line);background:var(--panel);border-radius:12px;padding:12px;margin-bottom:10px}
+.comp .rm{margin-top:10px}
+.c-pod{min-height:44px;display:flex;align-items:center;font-weight:700}
+.need{padding:12px 14px;border-radius:12px;background:var(--card);border:1px solid var(--line);font-size:15px;margin-bottom:16px}
+details.key{font-size:14px;margin-top:10px}
+details.key summary{cursor:pointer;font-weight:600;min-height:36px}
+details.key dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:8px 0}
+details.key dt{font-weight:800}
+details.key dd{margin:0}
+.fbar{position:sticky;bottom:0;z-index:4;display:flex;flex-wrap:wrap;gap:8px;padding:12px 0;background:var(--bg);border-top:1px solid var(--line)}
+.fbar .sp{flex:1}
+.bars{display:grid;gap:10px;max-width:720px}
+.br{display:grid;grid-template-columns:4.5em minmax(0,1fr) 3em;gap:10px;align-items:center;font-size:15px}
+.br i{display:block;height:24px;border-radius:6px;background:var(--okc);min-width:3px}
+.br i.hi{background:var(--badc)}
+#shot{display:block;width:100%;max-width:440px;height:auto;border-radius:12px;border:1px solid var(--line);margin:0 auto}
+.sw,.sx{display:contents}.sw[hidden],.sx[hidden],.tlr[hidden]{display:none}
+.exitb{display:grid;gap:12px;padding:12px;margin:4px 0;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+.fps{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
+.fp{min-height:40px;padding:0 14px;border:1px solid var(--line);border-radius:999px;background:var(--card);cursor:pointer;font-weight:600;font-size:14px}
+.fp:hover{border-color:var(--cta)}
+.fp[aria-pressed=true]{background:var(--cta);border-color:var(--cta);color:#fff}
+.sdlg{position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.45);display:grid;place-items:center;padding:16px}
+.sdlg[hidden]{display:none}
+.sdlg .box{background:var(--card);color:var(--ink);border-radius:16px;padding:20px;width:min(440px,100%);display:grid;gap:12px}
+.sdlg h2{font-size:20px;font-weight:800}
+.qr{justify-self:center;background:#fff;padding:10px;border-radius:12px;line-height:0}
+.qr[hidden]{display:none}
+.qr svg{display:block;width:200px;height:200px}
+.sdlg .row2{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+.gate{max-width:560px;margin:18px auto 16px}
+.gate p{margin:0 0 12px}
+.mem{list-style:none;margin:0;padding:0}
+.mem li{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
+.mem li span{overflow-wrap:anywhere}
+.foot{padding:8px 0 40px;text-align:center;color:var(--mut);font-size:13px}
+.foot p{margin:4px 0}
+.foot b{color:var(--ink)}
+
+#toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);z-index:20;background:var(--ink);color:var(--bg);padding:10px 14px;border-radius:10px;font-size:15px;display:flex;gap:12px;align-items:center;max-width:min(92vw,560px);box-shadow:0 6px 20px rgba(0,0,0,.25)}
+#toast[hidden]{display:none}
+#toast button{background:none;border:0;color:inherit;font-weight:800;text-decoration:underline;cursor:pointer;min-height:36px}
+#dlg{position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.45);display:grid;place-items:center;padding:16px}
+#dlg[hidden]{display:none}
+#dlg .box{background:var(--card);color:var(--ink);border-radius:16px;padding:20px;width:min(520px,100%);display:grid;gap:14px}
+#dlg textarea{min-height:200px;font-size:13px}
+#dlg .row2{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+
+/* printable weekly report */
+#report{display:none}
+@media print{
+ @page{size:A4 landscape;margin:12mm}
+ body{background:#fff;color:#000;font-size:11pt}
+ body.p-report>*:not(#report){display:none!important}
+ body.p-report #report{display:block}
+ body.p-form header,body.p-form nav,body.p-form .top,body.p-form footer,body.p-form .fbar,body.p-form #toast,body.p-form .noprint,body.p-form #notice{display:none!important}
+ body.p-form .card{break-inside:avoid;border-color:#999;box-shadow:none}
+ #report h1{font-size:18pt;margin:0 0 2mm}
+ #report h2{font-size:13pt;margin:6mm 0 2mm}
+ #report p{margin:0 0 2mm}
+ #report table{font-size:9.5pt;width:100%}
+ #report th{color:#000;border-bottom:1.5pt solid #000;padding:3pt 4pt;text-transform:none;letter-spacing:0}
+ #report td{border-bottom:.5pt solid #999;padding:3pt 4pt}
+ #report tr{break-inside:avoid}
+ #report .sig{margin-top:10mm;display:flex;gap:20mm}
+ #report .sig div{flex:1;border-top:.5pt solid #000;padding-top:2mm}
+}
+</style>
+</head>
+<body>
+
+<header class="band">
+ <div class="wrap hdr">
+  <img class="logo" id="logo" src="data:image/png;base64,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" alt="St. Francis Hospital Nsambya logo" width="225" height="240">
+  <div class="ttl"><h1>Weekly Surgical Morbidity Register</h1><p>Department of Surgery · St. Francis Hospital Nsambya</p></div>
+  <img class="logo logo2" id="logo2" src="data:image/png;base64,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" alt="Uganda Martyrs University logo" width="154" height="156">
+  <div class="meta">
+   <span class="pill" id="mode"><i></i><span><b id="modeT">Connecting…</b><small id="upd"></small></span></span>
+   <button type="button" class="hbtn" id="shareBtn">Share</button>
+   <span class="acct" id="acct" hidden></span>
+  </div>
+ </div>
+</header>
+
+<div class="wrap top">
+ <section class="card" aria-labelledby="wkH">
+  <div class="ch"><h2 id="wkH">This week</h2>
+   <div class="wk"><button id="wkPrev" type="button" aria-label="Previous week">‹</button><div><b id="wkLabel"></b><small id="wkMeet"></small></div><button id="wkNext" type="button" aria-label="Next week">›</button></div>
+  </div>
+  <p class="note">Filled in through the week (Friday to Thursday) and presented the following Friday. Morbidity only, no mortality audit.</p>
+  <div class="kpis" id="kpis"></div>
+ </section>
+</div>
+
+<nav class="tabs" aria-label="Sections"><div class="wrap"><div class="pills" role="tablist">
+ <button class="tab" role="tab" data-v="reg" aria-selected="true">Register <span class="ct" id="cReg"></span></button>
+ <button class="tab" role="tab" data-v="form" aria-selected="false">Patient form</button>
+ <button class="tab" role="tab" data-v="ind" aria-selected="false">Indicators</button>
+ <button class="tab" role="tab" data-v="act" aria-selected="false">Action log <span class="ct" id="cAct"></span></button>
+ <button class="tab" role="tab" data-v="tgt" aria-selected="false">Targets and data</button>
+</div></div></nav>
+<div id="notice" class="notice" hidden></div>
+
+<main class="wrap">
+
+<section id="gate" class="card gate" hidden aria-live="polite">
+ <div class="ch"><h2 id="gateH">Sign in</h2></div>
+ <div id="gateB"></div>
+</section>
+
+<section id="v-reg" class="view">
+ <div class="card">
+  <div class="ch"><h2 id="regH">Register</h2></div>
+  <p class="note">One row per patient discharged this week. Tap a patient to open the case form.</p>
+  <div class="tool">
+   <button class="btn pri" id="addPt" type="button">Add patient</button>
+   <button class="btn" id="resume" type="button" hidden>Resume unsaved entry</button>
+   <input id="q" type="search" placeholder="Find IP or case number" aria-label="Find IP or case number">
+  </div>
+  <div class="fps" id="regF" role="group" aria-label="Show patients by source"></div>
+  <div id="regT"></div>
+ </div>
+ <div id="ward"></div>
+ <div class="card">
+  <div class="ch"><h2>Reports and exports</h2></div>
+  <p class="note">Take this week's register to the Friday meeting, or keep a copy in Excel.</p>
+  <div class="tool" style="margin:0">
+   <button class="btn pri" id="prRep" type="button">Print weekly report</button>
+   <button class="btn" id="dlXls" type="button">Download Excel (.xlsx)</button>
+   <button class="btn" id="dlReg" type="button">Download register CSV</button>
+   <button class="btn" id="cpReg" type="button">Copy register</button>
+  </div>
+ </div>
+</section>
+
+<section id="v-form" class="view" hidden><form id="pf" novalidate></form></section>
+
+<section id="v-ind" class="view" hidden>
+ <div class="card">
+  <div class="ch"><h2 id="indH">Summary indicators</h2></div>
+  <p class="note" id="indW"></p>
+  <div id="indT"></div>
+  <div class="tool" style="margin:16px 0 0"><button class="btn pri" id="cpSum" type="button">Copy summary for the meeting</button><button class="btn" id="dlSum" type="button">Download CSV</button><button class="btn" id="prRep2" type="button">Print weekly report</button></div>
+ </div>
+ <div class="card">
+  <div class="ch"><h2>Complications by Clavien-Dindo grade</h2></div>
+  <div id="cdBars" class="bars"></div>
+ </div>
+ <div class="card">
+  <div class="ch"><h2>Shareable image</h2></div>
+  <p class="note">A picture of this week's summary to post in the department group. It redraws whenever entries change; download the latest version to share it.</p>
+  <canvas id="shot" width="1080" height="1350" role="img" aria-label="Weekly morbidity summary image"></canvas>
+  <div class="tool" style="margin:14px 0 0"><span class="note" id="shotT" style="margin:0 auto 0 0"></span><button class="btn pri" id="dlShot" type="button">Download image</button></div>
+ </div>
+</section>
+
+<section id="v-act" class="view" hidden>
+ <div class="card">
+  <div class="ch"><h2>Add an action</h2></div>
+  <form id="af" class="grid" novalidate>
+   <label class="f"><span>Case number</span><input id="a-case" list="caseList" autocomplete="off"></label>
+   <label class="f" style="grid-column:span 2"><span>Action agreed</span><input id="a-text" autocomplete="off"></label>
+   <label class="f"><span>Owner</span><input id="a-owner" autocomplete="off"></label>
+   <label class="f"><span>Due date</span><input id="a-due" type="date"></label>
+   <div class="f"><span>&nbsp;</span><button class="btn pri" type="submit">Add action</button></div>
+   <datalist id="caseList"></datalist>
+  </form>
+ </div>
+ <div class="card">
+  <div class="ch"><h2>Action log</h2></div>
+  <p class="note">Each action agreed at the meeting, with an owner and a due date. Actions past their due date and not closed show as overdue.</p>
+  <div id="actT"></div>
+ </div>
+</section>
+
+<section id="v-tgt" class="view" hidden>
+ <div class="card" id="memCard" hidden>
+  <div class="ch"><h2>Members</h2></div>
+  <div id="mem"></div>
+ </div>
+ <div class="card">
+  <div class="ch"><h2>Time targets</h2></div>
+  <p class="note">Proposed targets awaiting Mr. Mugisa's approval. No international standard sets a time to working or final diagnosis. Consult response targets are proposals too. Changes here recalculate every week. An elective working diagnosis is expected at admission, counted here as within the elective hours below.</p>
+  <form id="tf" novalidate></form>
+ </div>
+ <div class="card">
+  <div class="ch"><h2>Your data</h2></div>
+  <div id="store"></div>
+ </div>
+</section>
+
+</main>
+
+<div id="shareDlg" class="sdlg" hidden><div class="box" role="dialog" aria-modal="true" aria-labelledby="shH">
+ <h2 id="shH">Open on another device</h2>
+ <div id="shQR" class="qr"></div>
+ <p id="shTxt" class="note" style="margin:0"></p>
+ <input id="shLink" readonly aria-label="Link to this register">
+ <div class="row2"><button class="btn" type="button" id="shClose">Close</button><button class="btn pri" type="button" id="shCopy">Copy link</button></div>
+</div></div>
+
+<footer class="foot"><div class="wrap">
+ <p>Weekly surgical morbidity reporting · Department of Surgery, St. Francis Hospital Nsambya</p>
+ <p>Record hospital inpatient numbers only, never patient names.</p>
+</div></footer>
+
+<div id="report" aria-hidden="true"></div>
+<div id="toast" role="status" hidden></div>
+<div id="dlg" hidden><div class="box" role="dialog" aria-modal="true" aria-labelledby="dlgMsg"><p id="dlgMsg" style="margin:0"></p><textarea id="dlgTxt" hidden readonly></textarea><div class="row2"><button class="btn" id="dlgNo" type="button">Cancel</button><button class="btn pri" id="dlgOk" type="button">OK</button></div></div></div>
+<input type="file" id="restoreFile" accept=".json,application/json" hidden>
+
+<script>/* QR Code Generator for JavaScript, (c) 2009 Kazuhiko Arase, MIT license */
+// Copyright (c) 2009 Kazuhiko Arase
+// Licensed under the MIT license:
+//  http://www.opensource.org/licenses/mit-license.php
+var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],f={},c=function(t,r){o=function(t){for(var r=new Array(t),e=0;e<t;e+=1){r[e]=new Array(t);for(var n=0;n<t;n+=1)r[e][n]=null}return r}(i=4*e+17),l(0,0),l(i-7,0),l(0,i-7),s(),h(),d(t,r),e>=7&&v(t),null==a&&(a=p(e,n,u)),w(a,r)},l=function(t,r){for(var e=-1;e<=7;e+=1)if(!(t+e<=-1||i<=t+e))for(var n=-1;n<=7;n+=1)r+n<=-1||i<=r+n||(o[t+e][r+n]=0<=e&&e<=6&&(0==n||6==n)||0<=n&&n<=6&&(0==e||6==e)||2<=e&&e<=4&&2<=n&&n<=4)},h=function(){for(var t=8;t<i-8;t+=1)null==o[t][6]&&(o[t][6]=t%2==0);for(var r=8;r<i-8;r+=1)null==o[6][r]&&(o[6][r]=r%2==0)},s=function(){for(var t=B.getPatternPosition(e),r=0;r<t.length;r+=1)for(var n=0;n<t.length;n+=1){var i=t[r],a=t[n];if(null==o[i][a])for(var u=-2;u<=2;u+=1)for(var f=-2;f<=2;f+=1)o[i+u][a+f]=-2==u||2==u||-2==f||2==f||0==u&&0==f}},v=function(t){for(var r=B.getBCHTypeNumber(e),n=0;n<18;n+=1){var a=!t&&1==(r>>n&1);o[Math.floor(n/3)][n%3+i-8-3]=a}for(n=0;n<18;n+=1){a=!t&&1==(r>>n&1);o[n%3+i-8-3][Math.floor(n/3)]=a}},d=function(t,r){for(var e=n<<3|r,a=B.getBCHTypeInfo(e),u=0;u<15;u+=1){var f=!t&&1==(a>>u&1);u<6?o[u][8]=f:u<8?o[u+1][8]=f:o[i-15+u][8]=f}for(u=0;u<15;u+=1){f=!t&&1==(a>>u&1);u<8?o[8][i-u-1]=f:u<9?o[8][15-u-1+1]=f:o[8][15-u-1]=f}o[i-8][8]=!t},w=function(t,r){for(var e=-1,n=i-1,a=7,u=0,f=B.getMaskFunction(r),c=i-1;c>0;c-=2)for(6==c&&(c-=1);;){for(var g=0;g<2;g+=1)if(null==o[n][c-g]){var l=!1;u<t.length&&(l=1==(t[u]>>>a&1)),f(n,c-g)&&(l=!l),o[n][c-g]=l,-1==(a-=1)&&(u+=1,a=7)}if((n+=e)<0||i<=n){n-=e,e=-e;break}}},p=function(t,r,e){for(var n=A.getRSBlocks(t,r),o=b(),i=0;i<e.length;i+=1){var a=e[i];o.put(a.getMode(),4),o.put(a.getLength(),B.getLengthInBits(a.getMode(),t)),a.write(o)}var u=0;for(i=0;i<n.length;i+=1)u+=n[i].dataCount;if(o.getLengthInBits()>8*u)throw"code length overflow. ("+o.getLengthInBits()+">"+8*u+")";for(o.getLengthInBits()+4<=8*u&&o.put(0,4);o.getLengthInBits()%8!=0;)o.putBit(!1);for(;!(o.getLengthInBits()>=8*u||(o.put(236,8),o.getLengthInBits()>=8*u));)o.put(17,8);return function(t,r){for(var e=0,n=0,o=0,i=new Array(r.length),a=new Array(r.length),u=0;u<r.length;u+=1){var f=r[u].dataCount,c=r[u].totalCount-f;n=Math.max(n,f),o=Math.max(o,c),i[u]=new Array(f);for(var g=0;g<i[u].length;g+=1)i[u][g]=255&t.getBuffer()[g+e];e+=f;var l=B.getErrorCorrectPolynomial(c),h=k(i[u],l.getLength()-1).mod(l);for(a[u]=new Array(l.getLength()-1),g=0;g<a[u].length;g+=1){var s=g+h.getLength()-a[u].length;a[u][g]=s>=0?h.getAt(s):0}}var v=0;for(g=0;g<r.length;g+=1)v+=r[g].totalCount;var d=new Array(v),w=0;for(g=0;g<n;g+=1)for(u=0;u<r.length;u+=1)g<i[u].length&&(d[w]=i[u][g],w+=1);for(g=0;g<o;g+=1)for(u=0;u<r.length;u+=1)g<a[u].length&&(d[w]=a[u][g],w+=1);return d}(o,n)};f.addData=function(t,r){var e=null;switch(r=r||"Byte"){case"Numeric":e=M(t);break;case"Alphanumeric":e=x(t);break;case"Byte":e=m(t);break;case"Kanji":e=L(t);break;default:throw"mode:"+r}u.push(e),a=null},f.isDark=function(t,r){if(t<0||i<=t||r<0||i<=r)throw t+","+r;return o[t][r]},f.getModuleCount=function(){return i},f.make=function(){if(e<1){for(var t=1;t<40;t++){for(var r=A.getRSBlocks(t,n),o=b(),i=0;i<u.length;i++){var a=u[i];o.put(a.getMode(),4),o.put(a.getLength(),B.getLengthInBits(a.getMode(),t)),a.write(o)}var g=0;for(i=0;i<r.length;i++)g+=r[i].dataCount;if(o.getLengthInBits()<=8*g)break}e=t}c(!1,function(){for(var t=0,r=0,e=0;e<8;e+=1){c(!0,e);var n=B.getLostPoint(f);(0==e||t>n)&&(t=n,r=e)}return r}())},f.createTableTag=function(t,r){t=t||2;var e="";e+='<table style="',e+=" border-width: 0px; border-style: none;",e+=" border-collapse: collapse;",e+=" padding: 0px; margin: "+(r=void 0===r?4*t:r)+"px;",e+='">',e+="<tbody>";for(var n=0;n<f.getModuleCount();n+=1){e+="<tr>";for(var o=0;o<f.getModuleCount();o+=1)e+='<td style="',e+=" border-width: 0px; border-style: none;",e+=" border-collapse: collapse;",e+=" padding: 0px; margin: 0px;",e+=" width: "+t+"px;",e+=" height: "+t+"px;",e+=" background-color: ",e+=f.isDark(n,o)?"#000000":"#ffffff",e+=";",e+='"/>';e+="</tr>"}return e+="</tbody>",e+="</table>"},f.createSvgTag=function(t,r,e,n){var o={};"object"==typeof arguments[0]&&(t=(o=arguments[0]).cellSize,r=o.margin,e=o.alt,n=o.title),t=t||2,r=void 0===r?4*t:r,(e="string"==typeof e?{text:e}:e||{}).text=e.text||null,e.id=e.text?e.id||"qrcode-description":null,(n="string"==typeof n?{text:n}:n||{}).text=n.text||null,n.id=n.text?n.id||"qrcode-title":null;var i,a,u,c,g=f.getModuleCount()*t+2*r,l="";for(c="l"+t+",0 0,"+t+" -"+t+",0 0,-"+t+"z ",l+='<svg version="1.1" xmlns="http://www.w3.org/2000/svg"',l+=o.scalable?"":' width="'+g+'px" height="'+g+'px"',l+=' viewBox="0 0 '+g+" "+g+'" ',l+=' preserveAspectRatio="xMinYMin meet"',l+=n.text||e.text?' role="img" aria-labelledby="'+y([n.id,e.id].join(" ").trim())+'"':"",l+=">",l+=n.text?'<title id="'+y(n.id)+'">'+y(n.text)+"</title>":"",l+=e.text?'<description id="'+y(e.id)+'">'+y(e.text)+"</description>":"",l+='<rect width="100%" height="100%" fill="white" cx="0" cy="0"/>',l+='<path d="',a=0;a<f.getModuleCount();a+=1)for(u=a*t+r,i=0;i<f.getModuleCount();i+=1)f.isDark(a,i)&&(l+="M"+(i*t+r)+","+u+c);return l+='" stroke="transparent" fill="black"/>',l+="</svg>"},f.createDataURL=function(t,r){t=t||2,r=void 0===r?4*t:r;var e=f.getModuleCount()*t+2*r,n=r,o=e-r;return I(e,e,function(r,e){if(n<=r&&r<o&&n<=e&&e<o){var i=Math.floor((r-n)/t),a=Math.floor((e-n)/t);return f.isDark(a,i)?0:1}return 1})},f.createImgTag=function(t,r,e){t=t||2,r=void 0===r?4*t:r;var n=f.getModuleCount()*t+2*r,o="";return o+="<img",o+=' src="',o+=f.createDataURL(t,r),o+='"',o+=' width="',o+=n,o+='"',o+=' height="',o+=n,o+='"',e&&(o+=' alt="',o+=y(e),o+='"'),o+="/>"};var y=function(t){for(var r="",e=0;e<t.length;e+=1){var n=t.charAt(e);switch(n){case"<":r+="&lt;";break;case">":r+="&gt;";break;case"&":r+="&amp;";break;case'"':r+="&quot;";break;default:r+=n}}return r};return f.createASCII=function(t,r){if((t=t||1)<2)return function(t){t=void 0===t?2:t;var r,e,n,o,i,a=1*f.getModuleCount()+2*t,u=t,c=a-t,g={"██":"█","█ ":"▀"," █":"▄","  ":" "},l={"██":"▀","█ ":"▀"," █":" ","  ":" "},h="";for(r=0;r<a;r+=2){for(n=Math.floor((r-u)/1),o=Math.floor((r+1-u)/1),e=0;e<a;e+=1)i="█",u<=e&&e<c&&u<=r&&r<c&&f.isDark(n,Math.floor((e-u)/1))&&(i=" "),u<=e&&e<c&&u<=r+1&&r+1<c&&f.isDark(o,Math.floor((e-u)/1))?i+=" ":i+="█",h+=t<1&&r+1>=c?l[i]:g[i];h+="\n"}return a%2&&t>0?h.substring(0,h.length-a-1)+Array(a+1).join("▀"):h.substring(0,h.length-1)}(r);t-=1,r=void 0===r?2*t:r;var e,n,o,i,a=f.getModuleCount()*t+2*r,u=r,c=a-r,g=Array(t+1).join("██"),l=Array(t+1).join("  "),h="",s="";for(e=0;e<a;e+=1){for(o=Math.floor((e-u)/t),s="",n=0;n<a;n+=1)i=1,u<=n&&n<c&&u<=e&&e<c&&f.isDark(o,Math.floor((n-u)/t))&&(i=0),s+=i?g:l;for(o=0;o<t;o+=1)h+=s+"\n"}return h.substring(0,h.length-1)},f.renderTo2dContext=function(t,r){r=r||2;for(var e=f.getModuleCount(),n=0;n<e;n++)for(var o=0;o<e;o++)t.fillStyle=f.isDark(n,o)?"black":"white",t.fillRect(n*r,o*r,r,r)},f};t.stringToBytes=(t.stringToBytesFuncs={default:function(t){for(var r=[],e=0;e<t.length;e+=1){var n=t.charCodeAt(e);r.push(255&n)}return r}}).default,t.createStringToBytes=function(t,r){var e=function(){for(var e=S(t),n=function(){var t=e.read();if(-1==t)throw"eof";return t},o=0,i={};;){var a=e.read();if(-1==a)break;var u=n(),f=n()<<8|n();i[String.fromCharCode(a<<8|u)]=f,o+=1}if(o!=r)throw o+" != "+r;return i}(),n="?".charCodeAt(0);return function(t){for(var r=[],o=0;o<t.length;o+=1){var i=t.charCodeAt(o);if(i<128)r.push(i);else{var a=e[t.charAt(o)];"number"==typeof a?(255&a)==a?r.push(a):(r.push(a>>>8),r.push(255&a)):r.push(n)}}return r}};var r,e,n,o,i,a=1,u=2,f=4,c=8,g={L:1,M:0,Q:3,H:2},l=0,h=1,s=2,v=3,d=4,w=5,p=6,y=7,B=(r=[[],[6,18],[6,22],[6,26],[6,30],[6,34],[6,22,38],[6,24,42],[6,26,46],[6,28,50],[6,30,54],[6,32,58],[6,34,62],[6,26,46,66],[6,26,48,70],[6,26,50,74],[6,30,54,78],[6,30,56,82],[6,30,58,86],[6,34,62,90],[6,28,50,72,94],[6,26,50,74,98],[6,30,54,78,102],[6,28,54,80,106],[6,32,58,84,110],[6,30,58,86,114],[6,34,62,90,118],[6,26,50,74,98,122],[6,30,54,78,102,126],[6,26,52,78,104,130],[6,30,56,82,108,134],[6,34,60,86,112,138],[6,30,58,86,114,142],[6,34,62,90,118,146],[6,30,54,78,102,126,150],[6,24,50,76,102,128,154],[6,28,54,80,106,132,158],[6,32,58,84,110,136,162],[6,26,54,82,110,138,166],[6,30,58,86,114,142,170]],e=1335,n=7973,i=function(t){for(var r=0;0!=t;)r+=1,t>>>=1;return r},(o={}).getBCHTypeInfo=function(t){for(var r=t<<10;i(r)-i(e)>=0;)r^=e<<i(r)-i(e);return 21522^(t<<10|r)},o.getBCHTypeNumber=function(t){for(var r=t<<12;i(r)-i(n)>=0;)r^=n<<i(r)-i(n);return t<<12|r},o.getPatternPosition=function(t){return r[t-1]},o.getMaskFunction=function(t){switch(t){case l:return function(t,r){return(t+r)%2==0};case h:return function(t,r){return t%2==0};case s:return function(t,r){return r%3==0};case v:return function(t,r){return(t+r)%3==0};case d:return function(t,r){return(Math.floor(t/2)+Math.floor(r/3))%2==0};case w:return function(t,r){return t*r%2+t*r%3==0};case p:return function(t,r){return(t*r%2+t*r%3)%2==0};case y:return function(t,r){return(t*r%3+(t+r)%2)%2==0};default:throw"bad maskPattern:"+t}},o.getErrorCorrectPolynomial=function(t){for(var r=k([1],0),e=0;e<t;e+=1)r=r.multiply(k([1,C.gexp(e)],0));return r},o.getLengthInBits=function(t,r){if(1<=r&&r<10)switch(t){case a:return 10;case u:return 9;case f:case c:return 8;default:throw"mode:"+t}else if(r<27)switch(t){case a:return 12;case u:return 11;case f:return 16;case c:return 10;default:throw"mode:"+t}else{if(!(r<41))throw"type:"+r;switch(t){case a:return 14;case u:return 13;case f:return 16;case c:return 12;default:throw"mode:"+t}}},o.getLostPoint=function(t){for(var r=t.getModuleCount(),e=0,n=0;n<r;n+=1)for(var o=0;o<r;o+=1){for(var i=0,a=t.isDark(n,o),u=-1;u<=1;u+=1)if(!(n+u<0||r<=n+u))for(var f=-1;f<=1;f+=1)o+f<0||r<=o+f||0==u&&0==f||a==t.isDark(n+u,o+f)&&(i+=1);i>5&&(e+=3+i-5)}for(n=0;n<r-1;n+=1)for(o=0;o<r-1;o+=1){var c=0;t.isDark(n,o)&&(c+=1),t.isDark(n+1,o)&&(c+=1),t.isDark(n,o+1)&&(c+=1),t.isDark(n+1,o+1)&&(c+=1),0!=c&&4!=c||(e+=3)}for(n=0;n<r;n+=1)for(o=0;o<r-6;o+=1)t.isDark(n,o)&&!t.isDark(n,o+1)&&t.isDark(n,o+2)&&t.isDark(n,o+3)&&t.isDark(n,o+4)&&!t.isDark(n,o+5)&&t.isDark(n,o+6)&&(e+=40);for(o=0;o<r;o+=1)for(n=0;n<r-6;n+=1)t.isDark(n,o)&&!t.isDark(n+1,o)&&t.isDark(n+2,o)&&t.isDark(n+3,o)&&t.isDark(n+4,o)&&!t.isDark(n+5,o)&&t.isDark(n+6,o)&&(e+=40);var g=0;for(o=0;o<r;o+=1)for(n=0;n<r;n+=1)t.isDark(n,o)&&(g+=1);return e+=Math.abs(100*g/r/r-50)/5*10},o),C=function(){for(var t=new Array(256),r=new Array(256),e=0;e<8;e+=1)t[e]=1<<e;for(e=8;e<256;e+=1)t[e]=t[e-4]^t[e-5]^t[e-6]^t[e-8];for(e=0;e<255;e+=1)r[t[e]]=e;var n={glog:function(t){if(t<1)throw"glog("+t+")";return r[t]},gexp:function(r){for(;r<0;)r+=255;for(;r>=256;)r-=255;return t[r]}};return n}();function k(t,r){if(void 0===t.length)throw t.length+"/"+r;var e=function(){for(var e=0;e<t.length&&0==t[e];)e+=1;for(var n=new Array(t.length-e+r),o=0;o<t.length-e;o+=1)n[o]=t[o+e];return n}(),n={getAt:function(t){return e[t]},getLength:function(){return e.length},multiply:function(t){for(var r=new Array(n.getLength()+t.getLength()-1),e=0;e<n.getLength();e+=1)for(var o=0;o<t.getLength();o+=1)r[e+o]^=C.gexp(C.glog(n.getAt(e))+C.glog(t.getAt(o)));return k(r,0)},mod:function(t){if(n.getLength()-t.getLength()<0)return n;for(var r=C.glog(n.getAt(0))-C.glog(t.getAt(0)),e=new Array(n.getLength()),o=0;o<n.getLength();o+=1)e[o]=n.getAt(o);for(o=0;o<t.getLength();o+=1)e[o]^=C.gexp(C.glog(t.getAt(o))+r);return k(e,0).mod(t)}};return n}var A=function(){var t=[[1,26,19],[1,26,16],[1,26,13],[1,26,9],[1,44,34],[1,44,28],[1,44,22],[1,44,16],[1,70,55],[1,70,44],[2,35,17],[2,35,13],[1,100,80],[2,50,32],[2,50,24],[4,25,9],[1,134,108],[2,67,43],[2,33,15,2,34,16],[2,33,11,2,34,12],[2,86,68],[4,43,27],[4,43,19],[4,43,15],[2,98,78],[4,49,31],[2,32,14,4,33,15],[4,39,13,1,40,14],[2,121,97],[2,60,38,2,61,39],[4,40,18,2,41,19],[4,40,14,2,41,15],[2,146,116],[3,58,36,2,59,37],[4,36,16,4,37,17],[4,36,12,4,37,13],[2,86,68,2,87,69],[4,69,43,1,70,44],[6,43,19,2,44,20],[6,43,15,2,44,16],[4,101,81],[1,80,50,4,81,51],[4,50,22,4,51,23],[3,36,12,8,37,13],[2,116,92,2,117,93],[6,58,36,2,59,37],[4,46,20,6,47,21],[7,42,14,4,43,15],[4,133,107],[8,59,37,1,60,38],[8,44,20,4,45,21],[12,33,11,4,34,12],[3,145,115,1,146,116],[4,64,40,5,65,41],[11,36,16,5,37,17],[11,36,12,5,37,13],[5,109,87,1,110,88],[5,65,41,5,66,42],[5,54,24,7,55,25],[11,36,12,7,37,13],[5,122,98,1,123,99],[7,73,45,3,74,46],[15,43,19,2,44,20],[3,45,15,13,46,16],[1,135,107,5,136,108],[10,74,46,1,75,47],[1,50,22,15,51,23],[2,42,14,17,43,15],[5,150,120,1,151,121],[9,69,43,4,70,44],[17,50,22,1,51,23],[2,42,14,19,43,15],[3,141,113,4,142,114],[3,70,44,11,71,45],[17,47,21,4,48,22],[9,39,13,16,40,14],[3,135,107,5,136,108],[3,67,41,13,68,42],[15,54,24,5,55,25],[15,43,15,10,44,16],[4,144,116,4,145,117],[17,68,42],[17,50,22,6,51,23],[19,46,16,6,47,17],[2,139,111,7,140,112],[17,74,46],[7,54,24,16,55,25],[34,37,13],[4,151,121,5,152,122],[4,75,47,14,76,48],[11,54,24,14,55,25],[16,45,15,14,46,16],[6,147,117,4,148,118],[6,73,45,14,74,46],[11,54,24,16,55,25],[30,46,16,2,47,17],[8,132,106,4,133,107],[8,75,47,13,76,48],[7,54,24,22,55,25],[22,45,15,13,46,16],[10,142,114,2,143,115],[19,74,46,4,75,47],[28,50,22,6,51,23],[33,46,16,4,47,17],[8,152,122,4,153,123],[22,73,45,3,74,46],[8,53,23,26,54,24],[12,45,15,28,46,16],[3,147,117,10,148,118],[3,73,45,23,74,46],[4,54,24,31,55,25],[11,45,15,31,46,16],[7,146,116,7,147,117],[21,73,45,7,74,46],[1,53,23,37,54,24],[19,45,15,26,46,16],[5,145,115,10,146,116],[19,75,47,10,76,48],[15,54,24,25,55,25],[23,45,15,25,46,16],[13,145,115,3,146,116],[2,74,46,29,75,47],[42,54,24,1,55,25],[23,45,15,28,46,16],[17,145,115],[10,74,46,23,75,47],[10,54,24,35,55,25],[19,45,15,35,46,16],[17,145,115,1,146,116],[14,74,46,21,75,47],[29,54,24,19,55,25],[11,45,15,46,46,16],[13,145,115,6,146,116],[14,74,46,23,75,47],[44,54,24,7,55,25],[59,46,16,1,47,17],[12,151,121,7,152,122],[12,75,47,26,76,48],[39,54,24,14,55,25],[22,45,15,41,46,16],[6,151,121,14,152,122],[6,75,47,34,76,48],[46,54,24,10,55,25],[2,45,15,64,46,16],[17,152,122,4,153,123],[29,74,46,14,75,47],[49,54,24,10,55,25],[24,45,15,46,46,16],[4,152,122,18,153,123],[13,74,46,32,75,47],[48,54,24,14,55,25],[42,45,15,32,46,16],[20,147,117,4,148,118],[40,75,47,7,76,48],[43,54,24,22,55,25],[10,45,15,67,46,16],[19,148,118,6,149,119],[18,75,47,31,76,48],[34,54,24,34,55,25],[20,45,15,61,46,16]],r=function(t,r){var e={};return e.totalCount=t,e.dataCount=r,e},e={};return e.getRSBlocks=function(e,n){var o=function(r,e){switch(e){case g.L:return t[4*(r-1)+0];case g.M:return t[4*(r-1)+1];case g.Q:return t[4*(r-1)+2];case g.H:return t[4*(r-1)+3];default:return}}(e,n);if(void 0===o)throw"bad rs block @ typeNumber:"+e+"/errorCorrectionLevel:"+n;for(var i=o.length/3,a=[],u=0;u<i;u+=1)for(var f=o[3*u+0],c=o[3*u+1],l=o[3*u+2],h=0;h<f;h+=1)a.push(r(c,l));return a},e}(),b=function(){var t=[],r=0,e={getBuffer:function(){return t},getAt:function(r){var e=Math.floor(r/8);return 1==(t[e]>>>7-r%8&1)},put:function(t,r){for(var n=0;n<r;n+=1)e.putBit(1==(t>>>r-n-1&1))},getLengthInBits:function(){return r},putBit:function(e){var n=Math.floor(r/8);t.length<=n&&t.push(0),e&&(t[n]|=128>>>r%8),r+=1}};return e},M=function(t){var r=a,e=t,n={getMode:function(){return r},getLength:function(t){return e.length},write:function(t){for(var r=e,n=0;n+2<r.length;)t.put(o(r.substring(n,n+3)),10),n+=3;n<r.length&&(r.length-n==1?t.put(o(r.substring(n,n+1)),4):r.length-n==2&&t.put(o(r.substring(n,n+2)),7))}},o=function(t){for(var r=0,e=0;e<t.length;e+=1)r=10*r+i(t.charAt(e));return r},i=function(t){if("0"<=t&&t<="9")return t.charCodeAt(0)-"0".charCodeAt(0);throw"illegal char :"+t};return n},x=function(t){var r=u,e=t,n={getMode:function(){return r},getLength:function(t){return e.length},write:function(t){for(var r=e,n=0;n+1<r.length;)t.put(45*o(r.charAt(n))+o(r.charAt(n+1)),11),n+=2;n<r.length&&t.put(o(r.charAt(n)),6)}},o=function(t){if("0"<=t&&t<="9")return t.charCodeAt(0)-"0".charCodeAt(0);if("A"<=t&&t<="Z")return t.charCodeAt(0)-"A".charCodeAt(0)+10;switch(t){case" ":return 36;case"$":return 37;case"%":return 38;case"*":return 39;case"+":return 40;case"-":return 41;case".":return 42;case"/":return 43;case":":return 44;default:throw"illegal char :"+t}};return n},m=function(r){var e=f,n=t.stringToBytes(r),o={getMode:function(){return e},getLength:function(t){return n.length},write:function(t){for(var r=0;r<n.length;r+=1)t.put(n[r],8)}};return o},L=function(r){var e=c,n=t.stringToBytesFuncs.SJIS;if(!n)throw"sjis not supported.";!function(){var t=n("友");if(2!=t.length||38726!=(t[0]<<8|t[1]))throw"sjis not supported."}();var o=n(r),i={getMode:function(){return e},getLength:function(t){return~~(o.length/2)},write:function(t){for(var r=o,e=0;e+1<r.length;){var n=(255&r[e])<<8|255&r[e+1];if(33088<=n&&n<=40956)n-=33088;else{if(!(57408<=n&&n<=60351))throw"illegal char at "+(e+1)+"/"+n;n-=49472}n=192*(n>>>8&255)+(255&n),t.put(n,13),e+=2}if(e<r.length)throw"illegal char at "+(e+1)}};return i},D=function(){var t=[],r={writeByte:function(r){t.push(255&r)},writeShort:function(t){r.writeByte(t),r.writeByte(t>>>8)},writeBytes:function(t,e,n){e=e||0,n=n||t.length;for(var o=0;o<n;o+=1)r.writeByte(t[o+e])},writeString:function(t){for(var e=0;e<t.length;e+=1)r.writeByte(t.charCodeAt(e))},toByteArray:function(){return t},toString:function(){var r="";r+="[";for(var e=0;e<t.length;e+=1)e>0&&(r+=","),r+=t[e];return r+="]"}};return r},S=function(t){var r=t,e=0,n=0,o=0,i={read:function(){for(;o<8;){if(e>=r.length){if(0==o)return-1;throw"unexpected end of file./"+o}var t=r.charAt(e);if(e+=1,"="==t)return o=0,-1;t.match(/^\s$/)||(n=n<<6|a(t.charCodeAt(0)),o+=6)}var i=n>>>o-8&255;return o-=8,i}},a=function(t){if(65<=t&&t<=90)return t-65;if(97<=t&&t<=122)return t-97+26;if(48<=t&&t<=57)return t-48+52;if(43==t)return 62;if(47==t)return 63;throw"c:"+t};return i},I=function(t,r,e){for(var n=function(t,r){var e=t,n=r,o=new Array(t*r),i={setPixel:function(t,r,n){o[r*e+t]=n},write:function(t){t.writeString("GIF87a"),t.writeShort(e),t.writeShort(n),t.writeByte(128),t.writeByte(0),t.writeByte(0),t.writeByte(0),t.writeByte(0),t.writeByte(0),t.writeByte(255),t.writeByte(255),t.writeByte(255),t.writeString(","),t.writeShort(0),t.writeShort(0),t.writeShort(e),t.writeShort(n),t.writeByte(0);var r=a(2);t.writeByte(2);for(var o=0;r.length-o>255;)t.writeByte(255),t.writeBytes(r,o,255),o+=255;t.writeByte(r.length-o),t.writeBytes(r,o,r.length-o),t.writeByte(0),t.writeString(";")}},a=function(t){for(var r=1<<t,e=1+(1<<t),n=t+1,i=u(),a=0;a<r;a+=1)i.add(String.fromCharCode(a));i.add(String.fromCharCode(r)),i.add(String.fromCharCode(e));var f,c,g,l=D(),h=(f=l,c=0,g=0,{write:function(t,r){if(t>>>r!=0)throw"length over";for(;c+r>=8;)f.writeByte(255&(t<<c|g)),r-=8-c,t>>>=8-c,g=0,c=0;g|=t<<c,c+=r},flush:function(){c>0&&f.writeByte(g)}});h.write(r,n);var s=0,v=String.fromCharCode(o[s]);for(s+=1;s<o.length;){var d=String.fromCharCode(o[s]);s+=1,i.contains(v+d)?v+=d:(h.write(i.indexOf(v),n),i.size()<4095&&(i.size()==1<<n&&(n+=1),i.add(v+d)),v=d)}return h.write(i.indexOf(v),n),h.write(e,n),h.flush(),l.toByteArray()},u=function(){var t={},r=0,e={add:function(n){if(e.contains(n))throw"dup key:"+n;t[n]=r,r+=1},size:function(){return r},indexOf:function(r){return t[r]},contains:function(r){return void 0!==t[r]}};return e};return i}(t,r),o=0;o<r;o+=1)for(var i=0;i<t;i+=1)n.setPixel(i,o,e(i,o));var a=D();n.write(a);for(var u=function(){var t=0,r=0,e=0,n="",o={},i=function(t){n+=String.fromCharCode(a(63&t))},a=function(t){if(t<0);else{if(t<26)return 65+t;if(t<52)return t-26+97;if(t<62)return t-52+48;if(62==t)return 43;if(63==t)return 47}throw"n:"+t};return o.writeByte=function(n){for(t=t<<8|255&n,r+=8,e+=1;r>=6;)i(t>>>r-6),r-=6},o.flush=function(){if(r>0&&(i(t<<6-r),t=0,r=0),e%3!=0)for(var o=3-e%3,a=0;a<o;a+=1)n+="="},o.toString=function(){return n},o}(),f=a.toByteArray(),c=0;c<f.length;c+=1)u.writeByte(f[c]);return u.flush(),"data:image/gif;base64,"+u};return t}();qrcode.stringToBytesFuncs["UTF-8"]=function(t){return function(t){for(var r=[],e=0;e<t.length;e++){var n=t.charCodeAt(e);n<128?r.push(n):n<2048?r.push(192|n>>6,128|63&n):n<55296||n>=57344?r.push(224|n>>12,128|n>>6&63,128|63&n):(e++,n=65536+((1023&n)<<10|1023&t.charCodeAt(e)),r.push(240|n>>18,128|n>>12&63,128|n>>6&63,128|63&n))}return r}(t)},function(t){"function"==typeof define&&define.amd?define([],t):"object"==typeof exports&&(module.exports=t())}(function(){return qrcode});
+</script>
+<script>
+'use strict';
+/* =====================================================================
+   Helpers
+   ===================================================================== */
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad=n=>String(n).padStart(2,'0');
+const ymd=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const pYMD=s=>new Date(+s.slice(0,4),+s.slice(5,7)-1,+s.slice(8,10));
+const pDT=s=>{if(!s)return null;const m=/^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d)/.exec(s);return m?new Date(+m[1],m[2]-1,+m[3],+m[4],+m[5]):null};
+const addD=(d,n)=>{const x=new Date(d);x.setDate(x.getDate()+n);return x};
+/* week runs Friday to Thursday */
+const wkStart=d=>{const x=new Date(d.getFullYear(),d.getMonth(),d.getDate());return addD(x,-((x.getDay()+2)%7))};
+const fmtD=d=>d.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'});
+const fmtDT=s=>{const d=pDT(s);return d?`${pad(d.getDate())}/${pad(d.getMonth()+1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`:''};
+const nowDT=()=>{const n=new Date();return `${ymd(n)}T${pad(n.getHours())}:${pad(n.getMinutes())}`};
+const isoWeek=d=>{const t=new Date(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate()));const w=t.getUTCDay()||7;t.setUTCDate(t.getUTCDate()+4-w);const y0=new Date(Date.UTC(t.getUTCFullYear(),0,1));return [t.getUTCFullYear(),Math.ceil(((t-y0)/864e5+1)/7)]};
+const today=new Date();
+/* on a Friday, open on the week being presented that day */
+let WK=ymd(today.getDay()===5?addD(wkStart(today),-7):wkStart(today));
+
+/* =====================================================================
+   Definitions (from the reporting tool agreed with Mr. Mugisa)
+   ===================================================================== */
+const DEF={red:10,yellow:60,green:240,el:240,c2w:60,a2wE:2,a2wEl:4,w2f:72,nI:1,nU:6,nX:72,cU:60,cR:24,rD:24};
+const CD=['I','II','IIIa','IIIb','IVa','IVb'];   /* grade V (death) excluded: no mortality audit */
+const DCI=['Final diagnosis and procedures done','Complications and how they were managed','Medicines with dose, frequency and duration','Wound, drain, stoma or catheter care','Follow-up date and clinic','Warning signs and where to return','Activity, diet and return-to-work advice','Pending results and who will act on them','Name and signature of discharging clinician'];
+const TP=[['ref','Transfer requested'],['arr','Arrival'],['clk','Clerking'],['wdx','Working diagnosis'],['dto','Decision to operate'],['op','Start of operation'],['fdx','Final diagnosis'],['rdec','Decision to refer out'],['racc','Referral accepted'],['dis','Discharge']];
+/* patient source: admitted directly, transferred in from another ward, or seen as a consult on another ward */
+const SRC=['Direct admission','Transfer in','Consult'];
+const srcOf=p=>p.src||'Direct admission';
+const COUT=['Advice only, managed on own ward','Followed up by the surgical team','Transferred to a surgical ward','Operated, returned to own ward','No surgical problem, signed off'];
+const OTHER_WARDS=['St. Gonzaga'];   /* wards that transfer or refer patients; others are suggested once typed */
+const SURG_WARDS=[];                 /* surgical department wards; suggested once typed */
+const GRADES=['Consultant','Senior House Officer','Medical Officer','Junior House Officer'];
+const OLDGRADE={'Senior resident':'Senior House Officer','Junior resident':'Junior House Officer','Medical officer':'Medical Officer'};
+const TPL={'Transfer in':{arr:'Arrival on surgical ward',clk:'Clerking by surgical team'},Consult:{arr:'Consult requested',clk:'Seen by surgical team',dis:'Surgical sign-off or discharge'}};
+const tlab=(s,k,e)=>(TPX[e]||{})[k]||(TPL[s]||{})[k]||TP.find(x=>x[0]===k)[1];
+const wn=s=>String(s||'').trim().replace(/\s+/g,' ');
+/* how the patient left the surgical team: home, referred to another hospital, or transferred out to another ward or unit */
+const EXIT=['Discharged home','Referred to another hospital','Transferred to another ward or unit'];
+const exitOf=p=>p.exit||'Discharged home';
+const isOut=p=>srcOf(p)!=='Consult'&&exitOf(p)!=='Discharged home';
+const OUTK=['rdec','racc'];
+const REF_PLACES=['Mulago National Referral Hospital','Uganda Cancer Institute','Uganda Heart Institute','ICU (this hospital)'];
+const REFWHY=['Specialist care not available here','ICU or HDU bed not available','Equipment or investigation not available','Cost to the patient','Patient or family request','Other'];
+const TPX={'Referred to another hospital':{rdec:'Decision to refer',racc:'Referral accepted by receiving hospital',dis:'Patient left for the referral hospital'},'Transferred to another ward or unit':{rdec:'Decision to transfer out',racc:'Receiving ward or unit accepted',dis:'Patient moved to the other ward or unit'}};
+const outTxt=p=>isOut(p)?` · ${exitOf(p)==='Referred to another hospital'?'referred to':'transferred out to'} ${wn(p.refTo)||'?'}`:'';
+const tlRow=(d,[k,l])=>`<div class="tlr" data-k="${k}"><span class="tlk">${l}</span><input id="t-${k}" type="datetime-local" value="${esc(d.t[k]||'')}" aria-label="${l}, date and time"><input id="b-${k}" placeholder="Documented by" value="${esc(d.by[k]||'')}" aria-label="${l}, documented by"><button type="button" class="btn sm noprint" data-now="${k}">Now</button></div>`;
+const GOC=['Good practice','Room for improvement, clinical','Room for improvement, organisational','Less than satisfactory','Insufficient data'];
+
+/* =====================================================================
+   Storage. Opened as a file: this browser (localStorage). Opened as the
+   claude.ai page: the page's shared database, with this device as fallback.
+   The localStorage key matches the online register's device mode.
+   ===================================================================== */
+const LS='nsambya-morbidity-v1';
+/* ---- Website settings: filled in once for the hosted version ---- */
+const FIREBASE={apiKey:'AIzaSyB8SI5xy8e6wzDCb3uSMjLtAU-3n4YvcMw',authDomain:'nsambya-morbidity.firebaseapp.com',projectId:'nsambya-morbidity',storageBucket:'nsambya-morbidity.firebasestorage.app',messagingSenderId:'910475936313',appId:'1:910475936313:web:832760b785182935e183e8'};
+const ADMINS=['sagaljosmar@gmail.com'];          /* Gmail addresses that manage the member list, lower case */
+const FBV='10.14.1';      /* Firebase web SDK version */
+const IN_CLAUDE=!!(window.claude&&typeof window.claude.use==='function');
+const USE_FB=!IN_CLAUDE&&!!FIREBASE.apiKey&&/^https?:/.test(location.protocol);
+const ONLINE=IN_CLAUDE||USE_FB;
+const blank=()=>({patients:{},actions:{},targets:null,lastBackup:''});
+function loadL(){try{const o=JSON.parse(localStorage.getItem(LS)||'{}');return {...blank(),...o,patients:o.patients||{},actions:o.actions||{}}}catch(e){return blank()}}
+let L=loadL(),S={patients:{},actions:{},targets:null},storageOK=true,view='reg',editing=null;
+let mode=ONLINE?'connecting':'device',DB=null,readOnly=false,DL=null,lastSync=null,me=null,members=null,isAdm=false,offline=false;
+function saveL(){try{localStorage.setItem(LS,JSON.stringify(L));storageOK=true}catch(e){storageOK=false;if(mode!=='shared')toast('This browser would not save. Download a backup now so nothing is lost.')}}
+const D=()=>mode==='shared'?S:L;
+const tg=()=>({...DEF,...(D().targets||{})});
+const pts=()=>Object.values(D().patients);
+const acts=()=>Object.values(D().actions);
+const plain=o=>JSON.parse(JSON.stringify(o));
+async function put(kind,o,quiet){
+ o=plain(o);
+ if(mode==='shared'&&!readOnly&&USE_FB){
+  DB.doc(kind+'/'+o.id).set(o).catch(fbErr);S[kind][o.id]=o;if(L[kind][o.id]){delete L[kind][o.id];saveL()}if(!quiet)render();return true;
+ }
+ if(mode==='shared'&&!readOnly){
+  try{await DB.doc(kind+'/'+o.id).set(o);S[kind][o.id]=o;if(L[kind][o.id]){delete L[kind][o.id];saveL()}if(!quiet)render();return true}
+  catch(e){if(e&&(e.code==='invalid_argument'||e.code==='permission_denied'||e.code==='permission-denied')){readOnly=true;toast('You can view this register but not change it. Ask the owner for Contributor access. This entry was saved on this device.')}else if(e&&e.code==='quota_exceeded'){toast('The shared register is full. This entry was saved on this device.')}else toast('Could not reach the shared register. This entry was saved on this device.')}
+ }
+ L[kind][o.id]=o;saveL();if(!quiet)render();return false;
+}
+async function del(kind,id){
+ if(L[kind][id]){delete L[kind][id];saveL()}
+ if(mode==='shared'&&!readOnly&&USE_FB){DB.doc(kind+'/'+id).delete().catch(fbErr);delete S[kind][id];render();return}
+ if(mode==='shared'&&!readOnly){try{await DB.doc(kind+'/'+id).delete();delete S[kind][id]}catch(e){toast('Could not delete from the shared register.')}}
+ render();
+}
+function fbErr(e){toast(e&&e.code==='permission-denied'?'That change was refused: your account is not allowed to make it. Ask the register admin.':'A change could not be saved to the shared register. Check the network and try again.')}
+async function putTargets(t){
+ if(USE_FB&&mode==='shared'){if(!isAdm){toast('Only the register admin can change the targets.');return false}DB.doc('config/targets').set(plain(t)).catch(fbErr);S.targets=plain(t);render();return true}
+ if(mode==='shared'&&!readOnly){try{await DB.doc('config/targets').set(plain(t));S.targets=plain(t);render();return}catch(e){toast('Targets saved on this device only.')}}
+ L.targets=t;saveL();render();
+}
+
+/* =====================================================================
+   Calculations
+   ===================================================================== */
+const mins=(a,b)=>{const x=pDT(a),y=pDT(b);return x&&y?(y-x)/6e4:null};
+const ok=(v,t)=>v==null||t==null||v<0?null:v<=t;
+function calc(p,T){
+ const t=p.t||{},cons=srcOf(p)==='Consult',em=p.adm!=='Elective',r={};
+ const tc=cons?(p.curg==='Urgent'?T.cU:p.curg==='Routine'?T.cR*60:null):em?{Red:T.red,Yellow:T.yellow,Green:T.green}[p.tri]:T.el;
+ const a2c=mins(t.arr,t.clk),c2w=mins(t.clk,t.wdx),a2w=mins(t.arr,t.wdx),w2f=mins(t.wdx,t.fdx),d2o=mins(t.dto,t.op),los=mins(t.arr,t.dis);
+ const tw=cons?null:(em?T.a2wE:T.a2wEl)*60,nt={Immediate:T.nI,Urgent:T.nU,Expedited:T.nX}[p.ncepod];
+ r.a2c={v:a2c,tg:tc??null,ok:ok(a2c,tc??null)};
+ r.c2w={v:c2w,tg:T.c2w,ok:ok(c2w,T.c2w)};
+ r.a2w={v:a2w,tg:tw,ok:ok(a2w,tw)};
+ r.w2f={v:w2f,tg:T.w2f*60,ok:ok(w2f,T.w2f*60)};
+ r.d2o={v:d2o,tg:nt!=null?nt*60:null,ok:ok(d2o,nt!=null?nt*60:null)};
+ r.los=los==null?null:los/1440;
+ const trf=srcOf(p)==='Transfer in'?mins(t.ref,t.arr):null;r.trf={v:trf,tg:null,ok:null};
+ const rda=isOut(p)?mins(t.rdec,t.racc):null,rdd=isOut(p)?mins(t.rdec,t.dis):null;r.rda={v:rda,tg:null,ok:null};r.rdd={v:rdd,tg:T.rD*60,ok:ok(rdd,T.rD*60)};
+ r.neg=[a2c,c2w,a2w,w2f,d2o,los,trf,rda,rdd].some(v=>v!=null&&v<0);
+ return r;
+}
+const needs=(p,r)=>!!((p.comps||[]).length||p.rtt||['a2c','c2w','a2w','d2o','w2f','rdd'].some(k=>r[k].ok===false)||p.agree==='Different'||p.readm==='Yes');
+const dcDone=p=>(p.dc||[]).filter(Boolean).length===DCI.length;
+const topCD=p=>{let m=-1;(p.comps||[]).forEach(c=>{m=Math.max(m,CD.indexOf(c.cd))});return m};
+const fm=v=>v==null?'ND':v<0?'check':v<120?`${Math.round(v)} min`:`${(v/60).toFixed(1)} h`;
+const fh=v=>v==null?'ND':v<0?'check':(v/60).toFixed(1);
+const wkOf=p=>{const s=p.t?.dis||p.t?.arr;return s&&pDT(s)?ymd(wkStart(pDT(s))):null};
+const weekP=k=>pts().filter(p=>wkOf(p)===k).sort((a,b)=>String(a.caseNo).localeCompare(String(b.caseNo)));
+const disch=k=>weekP(k).filter(p=>p.t?.dis);
+const pc=(a,b)=>b?Math.round(a/b*100)+'%':'–';
+const med=a=>{a=a.filter(v=>v!=null&&v>=0).sort((x,y)=>x-y);if(!a.length)return null;const m=a.length>>1;return a.length%2?a[m]:(a[m-1]+a[m])/2};
+
+function ind(k){
+ const T=tg(),P=disch(k),n=P.length,R=P.map(p=>calc(p,T)),no=P.filter(p=>p.proc).length,comps=P.flatMap(p=>p.comps||[]);
+ const wc=P.filter(p=>(p.comps||[]).length).length,cdc=CD.map(g=>comps.filter(c=>c.cd===g).length);
+ const ssi=['Superficial','Deep','Organ/space'].map(s=>comps.filter(c=>c.ssi===s).length),ssiP=P.filter(p=>p.proc&&(p.comps||[]).some(c=>c.ssi)).length;
+ const rtt=P.filter(p=>p.rtt).length,rd=P.filter(p=>p.readm==='Yes').length;
+ const nc=i=>srcOf(P[i])!=='Consult';
+ const W=key=>{const s=R.map((r,i)=>nc(i)?r[key].ok:null).filter(x=>x!=null);return [s.filter(Boolean).length,s.length]};
+ const [c1,c2]=W('a2c'),[w1,w2]=W('a2w');
+ const tri=['Red','Yellow','Green','Elective'].map(g=>{const s=P.map((p,i)=>nc(i)&&(p.adm==='Elective'?'Elective':p.tri)===g?R[i].a2c.ok:null).filter(x=>x!=null);return s.length?`${g} ${s.filter(Boolean).length}/${s.length}`:''}).filter(Boolean).join(', ');
+ const mA=med(R.map((r,i)=>nc(i)?r.a2c.v:null)),mW=med(R.map((r,i)=>nc(i)?r.a2w.v:null)),mF=med(R.map(r=>r.w2f.v));
+ const grp=a=>{const m=new Map();a.forEach(x=>{const k=x.toLowerCase(),c=m.get(k);m.set(k,{n:(c?c.n:0)+1,l:c?c.l:x})});return [...m.values()].sort((x,y)=>y.n-x.n).map(x=>`${x.l} ${x.n}`).join(', ')};
+ const SR=P.map(srcOf),nD=SR.filter(s=>s==='Direct admission').length,nT=SR.filter(s=>s==='Transfer in').length,nC=SR.filter(s=>s==='Consult').length;
+ const TRi=P.map((p,i)=>i).filter(i=>SR[i]==='Transfer in'),COi=P.map((p,i)=>i).filter(i=>SR[i]==='Consult');
+ const mTr=med(TRi.map(i=>R[i].trf.v)),mC=med(COi.map(i=>R[i].a2c.v));
+ const OUTi=P.map((p,i)=>i).filter(i=>isOut(P[i])),RFi=OUTi.filter(i=>exitOf(P[i])==='Referred to another hospital'),TOi=OUTi.filter(i=>exitOf(P[i])!=='Referred to another hospital');
+ const mRa=med(OUTi.map(i=>R[i].rda.v)),mRd=med(OUTi.map(i=>R[i].rdd.v)),rdl=OUTi.map(i=>R[i].rdd.ok).filter(x=>x!=null),rOver=rdl.filter(x=>x===false).length,nLet=OUTi.filter(i=>P[i].refLet==='Yes').length;
+ const cu=u=>{const s=COi.filter(i=>P[i].curg===u).map(i=>R[i].a2c.ok).filter(x=>x!=null);return s.length?`${u.toLowerCase()} ${s.filter(Boolean).length}/${s.length} within`:''};
+ const fl=R.map(r=>r.w2f.ok).filter(x=>x!=null),over=fl.filter(x=>x===false).length;
+ const ag=P.filter(p=>p.agree),dif=ag.filter(p=>p.agree==='Different').length,dcok=P.filter(p=>srcOf(p)!=='Consult'&&exitOf(p)==='Discharged home'&&dcDone(p)).length,nH=P.filter(p=>srcOf(p)!=='Consult'&&exitOf(p)==='Discharged home').length;
+ let miss=0,exp=0;P.forEach(p=>{const ks=['arr','clk','wdx','fdx','dis'].concat(p.proc?['dto','op']:[]);exp+=ks.length;miss+=ks.filter(x=>!p.t?.[x]).length});
+ const forms=P.filter((p,i)=>needs(p,R[i])),prev=forms.filter(p=>['Yes','Potentially'].includes(p.an?.prev)).length;
+ const end=ymd(addD(pYMD(k),6)),due=acts().filter(a=>a.due&&a.due>=k&&a.due<=end),cl=due.filter(a=>a.status==='Closed'&&a.closedAt&&a.closedAt<=a.due).length;
+ const rows=[
+  ['Patients discharged, referred out or signed off','Rows in the register',String(n)],
+  ['Patients by source','Direct admissions · transfers in · consults',`${nD} direct · ${nT} transferred in · ${nC} consults`],
+  ['Transfers in from other wards','From ward → surgical ward',nT?grp(TRi.map(i=>`${wn(P[i].from)||'?'} → ${wn(P[i].sw)||'?'}`)):'None'],
+  ['Transfer request to arrival on the surgical ward','Median hours (report only)',mTr==null?'–':`Median ${(mTr/60).toFixed(1)} h`],
+  ['Consults from other wards','Count by ward the consult came from',nC?grp(COi.map(i=>wn(P[i].from)||'?')):'None'],
+  ['Consult request to surgical review','Median; % seen within target by urgency',nC?`Median ${mC==null?'–':fm(mC)}${[cu('Urgent'),cu('Routine')].filter(Boolean).length?' · '+[cu('Urgent'),cu('Routine')].filter(Boolean).join(', '):''}`:'–'],
+  ['Consult outcomes','Count of each outcome',grp(COi.map(i=>P[i].cout).filter(Boolean))||'–'],
+  ['Referred out to other hospitals','Count by receiving hospital',RFi.length?`${RFi.length}: ${grp(RFi.map(i=>wn(P[i].refTo)||'?'))}`:'None'],
+  ['Transferred out to other wards or units','Count by receiving ward or unit',TOi.length?`${TOi.length}: ${grp(TOi.map(i=>wn(P[i].refTo)||'?'))}`:'None'],
+  ['Reasons for referral or transfer out','Count of each main reason',grp(OUTi.map(i=>P[i].refWhy).filter(Boolean))||'–'],
+  ['Decision to refer to acceptance','Median hours (report only)',mRa==null?'–':`Median ${(mRa/60).toFixed(1)} h`],
+  ['Decision to refer to patient leaving',`Median hours; % over ${T.rD} h`,mRd==null?'–':`Median ${(mRd/60).toFixed(1)} h · ${pc(rOver,rdl.length)} over ${T.rD} h`],
+  ['Referral notes with summary sent','Notes sent ÷ referrals and transfers out',OUTi.length?`${nLet} of ${OUTi.length} (${pc(nLet,OUTi.length)})`:'–'],
+  ['Patients with at least one complication','Count ÷ patients discharged',`${wc} of ${n} (${pc(wc,n)})`],
+  ['Complications by Clavien-Dindo grade','Count for each grade',CD.map((g,i)=>`${g}: ${cdc[i]}`).join(' · ')],
+  ['Surgical site infections','Count by depth ÷ operated patients',`${ssiP} of ${no} operated (${pc(ssiP,no)}) · superficial ${ssi[0]}, deep ${ssi[1]}, organ/space ${ssi[2]}`],
+  ['Unplanned returns to theatre','Count ÷ operated patients',`${rtt} of ${no} (${pc(rtt,no)})`],
+  ['Unplanned readmissions within 30 days','Count ÷ patients discharged',`${rd} of ${n} (${pc(rd,n)})`],
+  ['Arrival to clerking (admissions and transfers)','Median minutes; % within target by triage colour',`Median ${mA==null?'–':Math.round(mA)+' min'} · ${pc(c1,c2)} within${tri?' ('+tri+')':''}`],
+  ['Arrival to working diagnosis','Median hours; % within target',`Median ${mW==null?'–':(mW/60).toFixed(1)+' h'} · ${pc(w1,w2)} within`],
+  ['Working to final diagnosis',`Median hours; % over ${T.w2f} h`,`Median ${mF==null?'–':(mF/60).toFixed(1)+' h'} · ${pc(over,fl.length)} over ${T.w2f} h`],
+  ['Diagnosis changed','% graded "different"',`${dif} of ${ag.length} graded (${pc(dif,ag.length)})`],
+  ['Complete discharge care plans','Complete plans ÷ patients discharged home',`${dcok} of ${nH} (${pc(dcok,nH)})`],
+  ['Times not documented','Missing entries ÷ expected entries',`${miss} of ${exp} (${pc(miss,exp)})`],
+  ['Preventable or potentially preventable harm','Count ÷ case forms',`${prev} of ${forms.length} (${pc(prev,forms.length)})`],
+  ['Actions closed on time','Closed ÷ actions due this week',`${cl} of ${due.length} (${pc(cl,due.length)})`]
+ ];
+ return {rows,cdc,kp:[[String(n),'Patients this week'],[pc(wc,n),'Had a complication'],[pc(c1,c2),'Clerked within target'],[pc(dcok,nH),'Complete discharge plans']]};
+}
+
+/* =====================================================================
+   Small UI helpers
+   ===================================================================== */
+let tT;
+function toast(msg,lab,fn){const t=$('#toast');t.innerHTML=`<span>${esc(msg)}</span>${lab?`<button type="button">${esc(lab)}</button>`:''}`;t.hidden=false;if(lab)t.querySelector('button').onclick=()=>{t.hidden=true;fn()};clearTimeout(tT);tT=setTimeout(()=>{t.hidden=true},lab?7000:4200)}
+function ask(msg,okLab,txt){return new Promise(res=>{$('#dlgMsg').textContent=msg;$('#dlgOk').textContent=okLab||'OK';const ta=$('#dlgTxt');ta.hidden=txt==null;ta.value=txt||'';$('#dlgNo').hidden=txt!=null;$('#dlg').hidden=false;(txt!=null?ta:$('#dlgOk')).focus();if(txt!=null)ta.select();const done=v=>{$('#dlg').hidden=true;res(v)};$('#dlgOk').onclick=()=>done(true);$('#dlgNo').onclick=()=>done(false)})}
+async function copy(text){try{await navigator.clipboard.writeText(text);toast('Copied. Paste it into WhatsApp, email or Word.')}catch(e){ask('Select all and copy this text:','Done',text)}}
+async function saveBlob(name,blob){
+ if(IN_CLAUDE){
+  if(!DL){toast('Downloads are not available in this view. Use the Copy buttons instead.');return false}
+  try{await DL.save({filename:name,data:blob});toast(`Saved ${name}.`);return true}
+  catch(e){if(e&&e.code==='declined')return false;if(e&&e.code==='host_unavailable')toast('This app cannot save files. Open the page in a browser or on a computer to download.');else toast('The download did not go through.');return false}
+ }
+ const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1500);return true;
+}
+const download=(name,text,type='text/csv')=>saveBlob(name,new Blob([type==='text/csv'?'﻿'+text:text],{type:type+';charset=utf-8'}));
+const csv=rows=>rows.map(r=>r.map(c=>{const s=String(c??'');return /[",\n\r]/.test(s)?`"${s.replace(/"/g,'""')}"`:s}).join(',')).join('\r\n');
+const opt=(a,v)=>a.map(o=>`<option value="${esc(o)}"${o===(v||'')?' selected':''}>${o?esc(o):'—'}</option>`).join('');
+const fld=(id,l,v,type='text',x='')=>`<label class="f"><span>${l}</span><input id="${id}" type="${type}" value="${esc(v)}" ${x}></label>`;
+const txa=(id,l,v)=>`<label class="f"><span>${l}</span><textarea id="${id}">${esc(v)}</textarea></label>`;
+const seg=(n,l,o,v)=>`<div class="f"><span>${l}</span><div class="seg" role="radiogroup" aria-label="${esc(l)}">${o.map(x=>`<label><input type="radio" name="${n}" value="${esc(x)}"${x===v?' checked':''}><span data-c="${esc(x)}">${esc(x)}</span></label>`).join('')}</div></div>`;
+const chks=(n,l,o,v)=>`<div class="f"><span>${l}</span><div class="chk">${o.map(x=>`<label><input type="checkbox" name="${n}" value="${esc(x)}"${(v||[]).includes(x)?' checked':''}>${esc(x)}</label>`).join('')}</div></div>`;
+const gv=id=>($('#'+id)?.value??'').trim();
+const rv=n=>document.querySelector(`input[name="${n}"]:checked`)?.value||'';
+const cv=n=>$$(`input[name="${n}"]:checked`).map(x=>x.value);
+const wkRange=k=>{const s=pYMD(k),e=addD(s,6);return `${fmtD(s)} – ${fmtD(e)} ${e.getFullYear()}`};
+
+/* =====================================================================
+   Rendering
+   ===================================================================== */
+function renderBand(){
+ const s=pYMD(WK),m=$('#mode');
+ $('#modeT').textContent={shared:readOnly?'Shared register · view only':'Shared register',connecting:'Connecting…',signin:'Sign in to open',denied:'Waiting for access'}[mode]||(ONLINE?'Saved on this device only':'Works offline');
+ $('#upd').textContent=mode==='shared'?(offline&&USE_FB?'Offline · changes will sync':lastSync?'Updated '+lastSync.toLocaleTimeString('en-GB',{hour:'numeric',minute:'2-digit',hour12:true}):''):mode==='device'?(ONLINE?'Shared register not reached':'Saved on this device'):'';
+ m.className='pill'+(mode==='device'&&ONLINE||readOnly||mode==='denied'||(USE_FB&&offline&&mode==='shared')?' dev':'');
+ const ac=$('#acct');ac.hidden=!USE_FB||mode==='connecting'&&!me;
+ if(!ac.hidden){ac.innerHTML=me?`<span>${esc(me.email)}</span><button type="button" class="hbtn" id="soBtn">Sign out</button>`:`<button type="button" class="hbtn" id="siBtn">Sign in</button>`;if(me)$('#soBtn').onclick=signOut;else $('#siBtn').onclick=signIn}
+ $('#wkLabel').textContent=wkRange(WK);
+ $('#wkMeet').textContent=`Presented ${fmtD(addD(s,7))}`;
+ const a=ind(WK).kp,b=ind(ymd(addD(s,-7))).kp;
+ $('#kpis').innerHTML=a.map((x,i)=>`<div class="kpi"><b>${esc(x[0])}</b><span>${esc(x[1])}</span><small>Last week ${esc(b[i][0])}</small></div>`).join('');
+ $('#cReg').textContent=`(${disch(WK).length})`;
+ const oa=acts().filter(x=>x.status!=='Closed').length;
+ $('#cAct').textContent=oa?`(${oa})`:'';
+}
+function renderNotice(){
+ const n=$('#notice');
+ const loc=mode==='shared'&&!readOnly?Object.keys(L.patients).length+Object.keys(L.actions).length:0;
+ if(loc){n.hidden=false;n.innerHTML=`<div class="wrap"><span>${loc} ${loc===1?'entry is':'entries are'} saved on this device only.</span><button class="btn sm pri" id="move" type="button">Move to the shared register</button></div>`;$('#move').onclick=moveLocal;return}
+ const np=pts().length+acts().length,days=L.lastBackup?Math.floor((today-new Date(L.lastBackup))/864e5):null;
+ const show=mode==='device'&&(!storageOK||(np>0&&(days==null||days>=7)));
+ n.hidden=!show;
+ if(show){n.innerHTML=`<div class="wrap"><span>${!storageOK?'This browser is not saving entries.':days==null?'You have no backup of these entries yet.':`Your last backup was ${days} days ago.`} Entries live only in this browser until you back them up.</span><button class="btn sm pri" id="bkNow" type="button">Back up now</button></div>`;$('#bkNow').onclick=backup}
+}
+async function moveLocal(){
+ let k=0;
+ for(const kind of ['patients','actions'])for(const o of Object.values(L[kind])){if(await put(kind,o,true))k++;else break}
+ render();toast(`${k} moved to the shared register.`);
+}
+const srcTxt=p=>{const s=srcOf(p);if(s==='Consult')return `Consult from ${wn(p.from)||'?'}${p.curg?' ('+p.curg.toLowerCase()+')':''}`;const ty=`${p.adm||'–'}${p.adm!=='Elective'&&p.tri?' / '+p.tri:''}`;return s==='Transfer in'?`Transfer: ${wn(p.from)||'?'} → ${wn(p.sw)||'?'} · ${ty}`:`${ty}${p.sw?' · '+wn(p.sw):''}`};
+let srcF='All';
+const SRCF=[['All','All'],['Direct admission','Direct'],['Transfer in','Transfers in'],['Consult','Consults'],['out','Referred out']];
+function regRows(k,f){
+ const T=tg(),q=gv('q').toLowerCase();
+ return disch(k).filter(p=>!f||f==='All'||(f==='out'?isOut(p):srcOf(p)===f)).filter(p=>!q||String(p.ip).toLowerCase().includes(q)||String(p.caseNo).toLowerCase().includes(q)).map((p,i)=>{const r=calc(p,T),nf=needs(p,r),g=topCD(p);return {p,r,cells:[i+1,p.ip,srcTxt(p)+outTxt(p),r.a2c,r.a2w,r.w2f,p.agree?p.agree[0]:'ND',(p.comps||[]).length?`${(p.comps||[]).length} · ${g>=0?CD[g]:'ungraded'}`:'None',(srcOf(p)==='Consult'||isOut(p))?'n/a':dcDone(p)?'Y':'N',nf?(p.done?'Y':'N'):'Not needed']}});
+}
+const RH=['No.','IP number','Source · type','Arrival → clerking','Arrival → working dx (h)','Working → final dx (h)','Dx agreement (S/R/D)','Complication · highest CD','Discharge plan complete','Case form done'];
+function renderReg(){
+ const rows=regRows(WK,srcF),all=disch(WK);
+ $('#regH').textContent=`Register · ${rows.length} ${rows.length===1?'patient':'patients'} discharged, referred out or signed off`;
+ $('#regF').innerHTML=all.length?SRCF.map(([v,l])=>`<button type="button" class="fp" data-f="${v}" aria-pressed="${srcF===v}">${l} (${v==='All'?all.length:all.filter(p=>v==='out'?isOut(p):srcOf(p)===v).length})</button>`).join(''):'';
+ $$('#regF .fp').forEach(b=>b.onclick=()=>{srcF=b.dataset.f;renderReg()});
+ const ch=(t,c)=>`<span class="chip ${c||''}">${esc(t)}</span>`;
+ const ic=(o,f)=>`<td class="num r">${ch(f(o.v),o.ok===false?'bad':o.ok?'ok':'')}</td>`;
+ $('#regT').innerHTML=rows.length?`<div class="scroll"><table class="stack"><thead><tr>${RH.map((h,i)=>`<th${i>2&&i<6?' class="r"':''}>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(({p,r,cells})=>`<tr class="row" data-id="${esc(p.id)}"><td class="rk">${cells[0]}</td><td><button type="button" class="linkb">${esc(p.ip)}</button><br><small class="num" style="color:var(--mut)">${esc(p.caseNo)}</small></td><td>${esc(cells[2])}</td>${ic(r.a2c,fm)}${ic(r.a2w,fh)}${ic(r.w2f,fh)}<td>${ch(cells[6],{S:'ok',D:'bad'}[cells[6]])}</td><td><span class="cc">${(p.comps||[]).length?ch(cells[7],topCD(p)>=2?'bad':'amb'):'<span class="dim">None</span>'}${p.rtt?ch('Return to theatre','bad'):''}</span></td><td>${cells[8]==='n/a'?'<span class="dim">Not needed</span>':ch(cells[8],cells[8]==='N'?'bad':'ok')}</td><td>${cells[9]==='Not needed'?'<span class="dim">Not needed</span>':ch(cells[9],cells[9]==='N'?'amb':'ok')}</td></tr>`).join('')}</tbody></table></div><p class="note" style="margin:12px 0 0">Green met its target, red missed it, grey has no target or no time recorded (ND = not documented). Diagnosis: S same, R refined, D different. For consults, the clerking column runs from the consult request to the surgical review.</p>`:all.length?'<div class="empty">None in this group this week.</div>':`<div class="empty">No patients discharged in this week yet. Add each patient discharged between ${esc(fmtD(pYMD(WK)))} and ${esc(fmtD(addD(pYMD(WK),6)))}.</div>`;
+ $$('#regT tr.row').forEach(tr=>{tr.querySelectorAll('td').forEach((td,i)=>{td.dataset.l=RH[i]});tr.onclick=()=>openForm(D().patients[tr.dataset.id])});
+ const w=weekP(WK).filter(p=>!p.t?.dis);
+ $('#ward').innerHTML=w.length?`<div class="card"><div class="ch"><h2>Still on the ward or under review (${w.length})</h2></div><p class="note">Admitted, transferred in or referred this week and not yet discharged or signed off. They join the register in that week.</p><div class="tool" style="margin:0">${w.map(p=>`<button type="button" class="btn sm" data-id="${esc(p.id)}">${esc(p.ip)} · ${esc(p.caseNo)}</button>`).join('')}</div></div>`:'';
+ $$('#ward button').forEach(b=>b.onclick=()=>openForm(D().patients[b.dataset.id]));
+ let dr=null;try{dr=JSON.parse(localStorage.getItem(LS+'-draft')||'null')}catch(e){}
+ $('#resume').hidden=!dr;if(dr)$('#resume').textContent=`Resume unsaved entry${dr.ip?' ('+dr.ip+')':''}`;
+}
+function renderInd(){
+ const s=pYMD(WK),a=ind(WK),b=ind(ymd(addD(s,-7)));
+ $('#indW').textContent=`${wkRange(WK)}, compared with the week before.`;
+ const H=['No.','Indicator','Calculation','This week','Last week'];
+ $('#indT').innerHTML=`<div class="scroll"><table class="stack"><thead><tr>${H.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${a.rows.map((r,i)=>`<tr><td data-l="No.">${i+1}</td><td data-l="Indicator"><b>${esc(r[0])}</b></td><td data-l="Calculation" style="color:var(--mut)">${esc(r[1])}</td><td data-l="This week">${esc(r[2])}</td><td data-l="Last week" style="color:var(--mut)">${esc(b.rows[i][2])}</td></tr>`).join('')}</tbody></table></div>`;
+ const mx=Math.max(1,...a.cdc);
+ $('#cdBars').innerHTML=CD.map((g,i)=>`<div class="br"><b>${g}</b><i class="${i>=2?'hi':''}" style="width:${a.cdc[i]/mx*100}%"></i><span class="num">${a.cdc[i]}</span></div>`).join('')+'<p class="note" style="margin:4px 0 0">Grade III and above (red) needed an intervention or intensive care.</p>';
+ drawShot();
+}
+function drawShot(){
+ const cv=$('#shot');let g=null;try{g=cv&&cv.getContext('2d')}catch(e){}
+ if(!g)return;
+ const s=pYMD(WK),a=ind(WK),W=1080,FF='Inter,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif';
+ const font=(w,px)=>{g.font=`${w} ${px}px ${FF}`};
+ const wrap=(t,max)=>{const out=[];let line='';String(t).split(' ').forEach(w=>{const tr=line?line+' '+w:w;if(line&&g.measureText(tr).width>max){out.push(line);line=w}else line=tr});if(line)out.push(line);return out};
+ const rows=a.rows.map(r=>{font(600,27);const l=wrap(r[0],420);font(500,26);const v=wrap(r[2],470);return {l,v,h:Math.max(l.length,v.length)*36+30}});
+ const HB=360,KY=HB+30,TY=KY+190;
+ const tH=rows.reduce((t,r)=>t+r.h,0),H=TY+80+tH+150;
+ cv.width=W;cv.height=H;
+ const rr=(x,y,w,h,r,fill,stroke)=>{g.beginPath();g.moveTo(x+r,y);g.arcTo(x+w,y,x+w,y+h,r);g.arcTo(x+w,y+h,x,y+h,r);g.arcTo(x,y+h,x,y,r);g.arcTo(x,y,x+w,y,r);g.closePath();g.fillStyle=fill;g.fill();if(stroke){g.strokeStyle=stroke;g.lineWidth=2;g.stroke()}};
+ g.fillStyle='#f3f1ec';g.fillRect(0,0,W,H);
+ g.fillStyle='#1d5b37';g.fillRect(0,0,W,HB);
+ const lg=$('#logo');if(lg&&lg.complete&&lg.naturalWidth){const lh=100,lw=lg.naturalWidth*lh/lg.naturalHeight;rr(40,34,lw+32,lh+24,18,'#fff');try{g.drawImage(lg,56,46,lw,lh)}catch(e){}}
+ const l2=$('#logo2');if(l2&&l2.complete&&l2.naturalWidth){const lh=100,lw=l2.naturalWidth*lh/l2.naturalHeight,x=W-40-(lw+32);rr(x,34,lw+32,124,18,'#fff');try{g.drawImage(l2,x+16,46,lw,lh)}catch(e){}}
+ g.fillStyle='#fff';g.textAlign='center';
+ font(800,48);g.fillText('Weekly Surgical Morbidity Report',W/2,226);
+ font(500,28);g.globalAlpha=.88;g.fillText('Department of Surgery · St. Francis Hospital Nsambya',W/2,274);
+ g.globalAlpha=1;rr(W/2-330,298,660,54,27,'rgba(255,255,255,.16)');
+ g.fillStyle='#fff';font(600,26);g.fillText(`${wkRange(WK)} · presented ${fmtD(addD(s,7))}`,W/2,334);
+ const kw=(W-80-60)/4;g.textAlign='left';
+ a.kp.forEach((k,i)=>{const x=40+i*(kw+20),y=KY;rr(x,y,kw,160,18,'#fff','#e7e3db');g.fillStyle='#18201c';font(800,56);g.fillText(k[0],x+22,y+74);g.fillStyle='#66726b';font(600,23);wrap(k[1],kw-40).forEach((ln,j)=>g.fillText(ln,x+22,y+112+j*28))});
+ let y=TY;rr(40,y,W-80,80+tH,18,'#fff','#e7e3db');
+ g.fillStyle='#66726b';font(700,21);g.fillText('INDICATOR',70,y+48);g.fillText('THIS WEEK',540,y+48);
+ y+=70;
+ rows.forEach(r=>{g.fillStyle='#e7e3db';g.fillRect(70,y,W-140,2);g.fillStyle='#18201c';font(600,27);r.l.forEach((ln,j)=>g.fillText(ln,70,y+44+j*36));font(500,26);g.fillStyle='#1d5b37';r.v.forEach((ln,j)=>g.fillText(ln,540,y+44+j*36));y+=r.h});
+ g.textAlign='center';g.fillStyle='#66726b';font(500,23);
+ g.fillText('Morbidity only, no mortality audit · Inpatient numbers only, never names',W/2,H-58);
+ $('#shotT').textContent=`Week of ${wkRange(WK)}`;
+}
+function renderAct(){
+ const t=ymd(today),A=acts().sort((x,y)=>(x.status==='Closed')-(y.status==='Closed')||String(x.due||'9').localeCompare(String(y.due||'9')));
+ $('#caseList').innerHTML=weekP(WK).map(p=>`<option value="${esc(p.caseNo)}">${esc(p.ip)}</option>`).join('');
+ const H=['Case','Action agreed','Owner','Due','Status',''];
+ $('#actT').innerHTML=A.length?`<div class="scroll"><table class="stack"><thead><tr>${H.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${A.map(a=>{const od=a.status!=='Closed'&&a.due&&a.due<t;return `<tr><td data-l="Case" class="num">${esc(a.caseNo||'–')}</td><td data-l="Action">${esc(a.text)}</td><td data-l="Owner">${esc(a.owner||'–')}</td><td data-l="Due" class="num ${od?'bad':''}">${a.due?esc(fmtD(pYMD(a.due))):'–'}${od?' · overdue':''}</td><td data-l="Status"><select data-id="${esc(a.id)}" aria-label="Status">${opt(['Open','In progress','Closed'],a.status||'Open')}</select></td><td><button type="button" class="btn sm warn" data-del="${esc(a.id)}">Delete</button></td></tr>`}).join('')}</tbody></table></div>`:'<div class="empty">No actions yet. Add each action agreed at the Friday meeting.</div>';
+ $$('#actT select').forEach(s=>s.onchange=()=>{const a={...D().actions[s.dataset.id]};a.status=s.value;a.closedAt=s.value==='Closed'?(a.closedAt||ymd(new Date())):'';a.updated=new Date().toISOString();put('actions',a)});
+ $$('#actT [data-del]').forEach(b=>b.onclick=async()=>{const a=D().actions[b.dataset.del];if(await ask('Delete this action?','Delete')){await del('actions',a.id);toast('Action deleted','Undo',()=>put('actions',a))}});
+}
+const TF=[['red','Arrival to clerking, triage red','min'],['yellow','Arrival to clerking, triage yellow','min'],['green','Arrival to clerking, triage green','min'],['el','Arrival to clerking, elective','min'],['c2w','Clerking to working diagnosis','min'],['a2wE','Arrival to working diagnosis, emergency','h'],['a2wEl','Arrival to working diagnosis, elective','h'],['w2f','Working to final diagnosis, flag if over','h'],['nI','Decision to operation, NCEPOD immediate','h'],['nU','Decision to operation, NCEPOD urgent','h'],['nX','Decision to operation, NCEPOD expedited','h'],['cU','Consult seen by surgical team, urgent','min'],['cR','Consult seen by surgical team, routine','h'],['rD','Decision to refer out to patient leaving, flag if over','h']];
+function renderTgtForm(){
+ const T=tg();
+ $('#tf').innerHTML=`<div class="grid">${TF.map(([k,l,u])=>fld('tg-'+k,`${l} (${u})`,T[k],'number','min="0" step="any" inputmode="decimal"')).join('')}</div><div class="tool" style="margin:16px 0 0"><button class="btn pri" type="submit">Save targets</button><button class="btn" type="button" id="tgReset">Reset to proposed targets</button></div>`;
+ $('#tgReset').onclick=()=>{TF.forEach(([k])=>{$('#tg-'+k).value=DEF[k]})};
+ if(USE_FB&&mode==='shared'&&!isAdm){$$('#tf input').forEach(i=>{i.disabled=true});$$('#tf button').forEach(b=>{b.hidden=true});$('#tf').insertAdjacentHTML('beforeend','<p class="note" style="margin:12px 0 0">Only the register admin can change the targets.</p>')}
+}
+function renderStore(){
+ const np=pts().length,na=acts().length;
+ $('#store').innerHTML=(mode==='shared'&&USE_FB?`<p style="margin:0 0 8px"><b>Shared register.</b> Entries are saved to the department's online database and show for every approved member, on any phone or computer. They stay on this phone when the network drops and sync when it returns. A backup file is still a good record to keep.</p>`:mode==='shared'?`<p style="margin:0 0 8px"><b>Shared register.</b> Entries are saved to this page's database, so they show on your phone and laptop and for colleagues you share the page with. ${readOnly?'You have view-only access here; ask the owner for Contributor access to add entries.':'Colleagues need Contributor access to add entries.'} A backup file is still a good record to keep.</p>`:`<p style="margin:0 0 8px"><b>Saved in this browser on this device.</b> ${ONLINE?'The shared register could not be reached, so entries stay in this browser.':'Nothing is sent anywhere.'} Clearing the browser's data deletes the entries, so back up every Friday and keep the file somewhere safe (email it to yourself or copy it to a flash disk).</p>`)+`<p class="note" style="margin:0">${np} ${np===1?'patient':'patients'} and ${na} ${na===1?'action':'actions'} stored.${L.lastBackup?' Last backup from this device '+esc(new Date(L.lastBackup).toLocaleString('en-GB'))+'.':' No backup yet.'} Record hospital inpatient numbers only, never names.</p>
+ <div class="tool" style="margin:12px 0 0"><button class="btn pri" type="button" id="bk">Back up all data</button><button class="btn" type="button" id="rs">Restore from backup</button><button class="btn" type="button" id="dlAll">Download all patients (CSV)</button><button class="btn" type="button" id="dlX2">Download Excel (.xlsx)</button></div>
+ <p class="note" style="margin-top:12px">Restore adds the entries in a backup file, including one made with the offline file version of this tool, and keeps the newer copy of any patient saved in both places.</p>`;
+ $('#bk').onclick=backup;$('#rs').onclick=()=>$('#restoreFile').click();
+ $('#dlAll').onclick=()=>download('morbidity-all-patients.csv',allCSV());
+ $('#dlX2').onclick=()=>xlsxDownload();
+}
+const inApp=/; wv\)|FBAN|FBAV|Instagram|Line\//.test(navigator.userAgent);
+function renderGate(){
+ const on=USE_FB&&(mode==='signin'||mode==='denied'||mode==='connecting');
+ $('#gate').hidden=!on;$('.tabs').hidden=on;$('.top').hidden=on;
+ if(!on){$$('.view').forEach(s=>{s.hidden=s.id!=='v-'+view});return true}
+ $$('.view').forEach(s=>{s.hidden=true});
+ const H=$('#gateH'),B=$('#gateB');
+ if(mode==='connecting'){H.textContent='Opening the register';B.innerHTML='<p class="note">Connecting to the shared register…</p>';return false}
+ if(mode==='denied'){
+  H.textContent='Waiting for access';
+  B.innerHTML=`<p>You are signed in as <b>${esc(me?.email)}</b>, but this email is not on the register's member list yet.</p><p class="note">Send this email address to the register admin${ADMINS.length?' ('+esc(ADMINS.join(', '))+')':''}. Once they add it, tap Try again.</p><div class="tool" style="margin:0"><button class="btn pri" type="button" id="gRe">Try again</button><button class="btn" type="button" id="gOut">Use another Google account</button></div>`;
+  $('#gRe').onclick=()=>location.reload();$('#gOut').onclick=()=>signOut().then(signIn);return false;
+ }
+ H.textContent='Sign in';
+ B.innerHTML=`<p>This register is shared by the Department of Surgery team. Sign in with your Google account to see and add entries.</p><div class="tool"><button class="btn pri" type="button" id="gIn">Sign in with Google</button></div><p class="note" style="margin:0">Only approved email addresses can open the register. ${inApp?'Sign-in may not work inside this app: tap the menu (⋮ or ⋯) and choose to open the page in Chrome or Safari.':'If sign-in fails inside WhatsApp or another app, open the link in Chrome or Safari.'}</p>`;
+ $('#gIn').onclick=signIn;return false;
+}
+function renderMembers(){
+ const c=$('#memCard');c.hidden=!(USE_FB&&mode==='shared');if(c.hidden)return;
+ const list=(members||[]).slice().sort();
+ $('#mem').innerHTML=`<p class="note">${isAdm?'Only these Google accounts, and the admins, can open the register. Add each colleague\'s Gmail address.':'People who can open this register. The admin manages this list.'}</p>${list.length?`<ul class="mem">${list.map(e=>`<li><span>${esc(e)}</span>${isAdm?`<button type="button" class="btn sm warn" data-rm="${esc(e)}">Remove</button>`:''}</li>`).join('')}</ul>`:'<div class="empty">No members yet. Admins can always open the register.</div>'}<p class="note" style="margin:10px 0 0">Admin: ${esc(ADMINS.join(', ')||'none set')}</p>${isAdm?`<form id="memF" class="tool" style="margin:14px 0 0" novalidate><input id="memE" type="email" inputmode="email" autocomplete="off" placeholder="colleague@gmail.com" aria-label="Gmail address to add" style="flex:1 1 16em;max-width:24em"><button class="btn pri" type="submit">Add member</button></form>`:''}`;
+ if(!isAdm)return;
+ $('#memF').onsubmit=e=>{e.preventDefault();const v=gv('memE').toLowerCase();if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)){toast('Enter a full email address.');return}if((members||[]).includes(v)||ADMINS.includes(v)){toast('That email can already open the register.');return}saveMembers([...(members||[]),v]);toast(`Added ${v}.`)};
+ $$('#mem [data-rm]').forEach(b=>b.onclick=async()=>{const v=b.dataset.rm;if(await ask(`Remove ${v}? They will no longer be able to open the register.`,'Remove')){saveMembers((members||[]).filter(x=>x!==v));toast(`Removed ${v}.`,'Undo',()=>saveMembers([...(members||[]),v]))}});
+}
+function saveMembers(list){members=[...new Set(list)];DB.doc('config/members').set({emails:members}).catch(fbErr);renderMembers()}
+function render(){
+ renderBand();renderNotice();
+ if(!renderGate())return;
+ if(view==='reg')renderReg();else if(view==='ind')renderInd();else if(view==='act')renderAct();else if(view==='tgt'){renderStore();renderMembers()}
+}
+const navY=()=>{const t=$('.top');return t?t.offsetTop+t.offsetHeight:0};
+function go(v){
+ view=v;
+ $$('.view').forEach(s=>{s.hidden=s.id!=='v-'+v});
+ $$('.tab').forEach(t=>t.setAttribute('aria-selected',String(t.dataset.v===v)));
+ if(v==='tgt')renderTgtForm();
+ render();
+ if(window.scrollY>navY())window.scrollTo(0,navY());
+}
+
+/* =====================================================================
+   Patient form
+   ===================================================================== */
+const compH=(c={})=>`<div class="comp"><div class="grid">
+ <label class="f"><span>Complication</span><input class="c-n" value="${esc(c.n)}"></label>
+ <label class="f"><span>Date detected</span><input class="c-d" type="date" value="${esc(c.d)}"></label>
+ <div class="f"><span>Post-op day</span><output class="c-pod">–</output></div>
+ <label class="f"><span>Clavien-Dindo grade</span><select class="c-cd">${opt(['',...CD],c.cd)}</select></label>
+ <label class="f"><span>SSI depth</span><select class="c-ssi">${opt(['','Superficial','Deep','Organ/space'],c.ssi)}</select></label>
+ <label class="f"><span>How it was managed</span><input class="c-m" value="${esc(c.m)}"></label>
+ <label class="f"><span>Status at discharge</span><select class="c-s">${opt(['','Resolved','Improving','Ongoing'],c.s)}</select></label>
+</div><button type="button" class="btn sm warn rm noprint">Remove complication</button></div>`;
+function openForm(p){
+ const d=p?plain(p):{t:{},by:{},comps:[],dc:[],an:{},basis:[]};
+ d.t=d.t||{};d.by=d.by||{};d.an=d.an||{};d.grade=OLDGRADE[d.grade]||d.grade;
+ editing=d;
+ const wl=(key,base)=>[...new Set([...base,...pts().map(x=>wn(x[key])).filter(Boolean)])].sort((a,b)=>a.localeCompare(b)).map(w=>`<option value="${esc(w)}">`).join('');
+ view='form';$$('.view').forEach(s=>{s.hidden=s.id!=='v-form'});$$('.tab').forEach(t=>t.setAttribute('aria-selected',String(t.dataset.v==='form')));
+ $('#pf').innerHTML=`<div class="fhead"><h2>${d.caseNo?'Case '+esc(d.caseNo):'New patient'}</h2><span class="note" style="margin:0">Hospital inpatient number only. No names.</span></div>
+ <div class="need noprint" id="need"></div>
+ <fieldset class="card"><legend>1. Case identification</legend><div class="grid">
+  ${fld('f-ip','Hospital inpatient number',d.ip,'text','autocomplete="off" required')}
+  ${fld('f-age','Age (years)',d.age,'number','min="0" max="120" inputmode="numeric"')}
+  ${seg('sex','Sex',['Female','Male'],d.sex)}
+  ${fld('f-firm','Firm / consultant team',d.firm)}
+  ${seg('src','Patient source',SRC,d.src||'Direct admission')}
+  <div class="sw" data-show="Consult"><p class="note" style="grid-column:1/-1;margin:0">A consult stays on its own ward. Record when the consult was requested and when the surgical team saw the patient.</p></div>
+  <div class="sw" data-show="Transfer in|Consult">${fld('f-from','Ward the patient came from',d.from,'text','list="wlO" autocomplete="off" placeholder="e.g. St. Gonzaga"')}</div>
+  <div class="sw" data-show="Direct admission|Transfer in">${fld('f-sw','Surgical ward admitted or transferred to',d.sw,'text','list="wlS" autocomplete="off"')}</div>
+  ${fld('f-ward','Bed',d.ward)}
+  <div class="sw" data-show="Consult">${seg('curg','Consult urgency',['Urgent','Routine'],d.curg)}</div>
+  <div class="sw" data-show="Consult"><label class="f"><span>Consult outcome</span><select id="f-cout">${opt(['',...COUT],d.cout)}</select></label></div>
+  <div class="sw" data-show="Direct admission|Transfer in">${seg('adm','Admission type',['Emergency','Elective'],d.adm)}</div>
+  <div class="sw" data-show="Direct admission|Transfer in">${seg('tri','Triage category',['Red','Yellow','Green'],d.tri)}</div>
+  <datalist id="wlO">${wl('from',OTHER_WARDS)}</datalist><datalist id="wlS">${wl('sw',SURG_WARDS)}</datalist>
+  ${seg('asa','ASA class',['I','II','III','IV','V'],d.asa)}
+  ${fld('f-com','Relevant comorbidities',d.com)}
+  ${fld('f-rep','Reported by (name, cadre)',d.rep)}
+  ${fld('f-pres','Presenter on Friday',d.pres)}
+ </div></fieldset>
+ <fieldset class="card"><legend>2. Timeline</legend>
+  <div class="tl">${TP.filter(([k])=>!['rdec','racc','dis'].includes(k)).map(x=>tlRow(d,x)).join('')}
+  <div class="sw" data-show="Direct admission|Transfer in"><div class="exitb">${seg('exit','How the patient left the surgical team',EXIT,d.exit||'Discharged home')}<div class="sx" data-exit="Referred to another hospital|Transferred to another ward or unit"><div class="grid">${fld('f-refto','Referred or transferred to',d.refTo,'text','list="wlR" autocomplete="off" placeholder="e.g. Mulago National Referral Hospital"')}<label class="f"><span>Main reason</span><select id="f-refwhy">${opt(['',...REFWHY],d.refWhy)}</select></label>${seg('reflet','Referral note with summary sent',['Yes','No'],d.refLet)}</div><datalist id="wlR">${wl('refTo',REF_PLACES)}</datalist></div></div></div>
+  <div class="sx" data-exit="Referred to another hospital|Transferred to another ward or unit">${TP.filter(([k])=>OUTK.includes(k)).map(x=>tlRow(d,x)).join('')}</div>
+  ${tlRow(d,TP.find(x=>x[0]==='dis'))}</div>
+  <div class="scroll strip" id="strip"></div>
+ </fieldset>
+ <fieldset class="card"><legend>3. Diagnosis</legend><div class="grid">
+  ${fld('f-wdx','Working diagnosis',d.wdxT)}
+  ${fld('f-fdx','Final diagnosis',d.fdxT)}
+  ${chks('basis','Basis of final diagnosis',['Operative findings','Imaging','Senior review','Other'],d.basis)}
+  ${seg('agree','Agreement of working and final diagnosis',['Same','Refined','Different'],d.agree)}
+  ${fld('f-histo','Histology result and date',d.histo)}
+  ${seg('hch','Histology changed the diagnosis?',['Yes','No','Pending'],d.histoCh)}
+ </div></fieldset>
+ <fieldset class="card"><legend>4. Procedure</legend><p class="note" style="margin-top:0">Leave the procedure blank if the patient was not operated on. The date of operation is the start of operation in the timeline.</p><div class="grid">
+  ${fld('f-proc','Procedure performed',d.proc)}
+  ${seg('ncepod','NCEPOD urgency',['Immediate','Urgent','Expedited','Elective'],d.ncepod)}
+  ${seg('wound','Wound class',['Clean','Clean-contaminated','Contaminated','Dirty'],d.wound)}
+  ${seg('grade','Grade of lead surgeon',GRADES,d.grade)}
+  ${seg('who','WHO Surgical Safety Checklist completed',['Yes','No'],d.who)}
+ </div></fieldset>
+ <fieldset class="card"><legend>5. Complications noted</legend>
+  <div id="comps">${(d.comps||[]).map(compH).join('')}</div>
+  <div class="tool" style="margin:4px 0 0"><button type="button" class="btn noprint" id="addComp">Add complication</button><label class="one"><input type="checkbox" id="f-rtt"${d.rtt?' checked':''}>Unplanned return to theatre</label></div>
+  <details class="key"><summary>Clavien-Dindo grades</summary><dl>
+   <dt>I</dt><dd>Any deviation from the normal course without drugs beyond antiemetics, antipyretics, analgesics, diuretics, electrolytes and physiotherapy, and without surgical, endoscopic or radiological intervention. Wounds opened at the bedside count here.</dd>
+   <dt>II</dt><dd>Needs other drug treatment, including blood transfusion and parenteral nutrition.</dd>
+   <dt>IIIa</dt><dd>Needs surgical, endoscopic or radiological intervention without general anaesthesia.</dd>
+   <dt>IIIb</dt><dd>Intervention under general anaesthesia.</dd>
+   <dt>IVa</dt><dd>Life-threatening, single organ dysfunction needing HDU or ICU care (dialysis included).</dd>
+   <dt>IVb</dt><dd>Multi-organ dysfunction. Grade V (death) is left out: this tool has no mortality audit.</dd>
+  </dl></details>
+ </fieldset>
+ <fieldset class="card" id="fs6"><legend>6. Discharge care plan</legend>
+  <div class="sx" data-exit="Referred to another hospital|Transferred to another ward or unit"><p class="note" style="margin:0 0 14px">Not needed for a patient referred or transferred out. The referral note is recorded in the timeline.</p></div>
+  <div class="sx" data-exit="Discharged home"><div class="chk">${DCI.map((x,i)=>`<label><input type="checkbox" id="dc${i}"${(d.dc||[])[i]?' checked':''}>${esc(x)}</label>`).join('')}</div>
+  <p id="dcCount" style="font-weight:700;margin:10px 0 14px"></p></div>
+  <div class="grid">
+   ${seg('dcd','Discharge delayed by a complication',['Yes','No'],d.dcDelay)}
+   ${fld('f-dcdays','Days of delay',d.dcDays,'number','min="0" inputmode="numeric"')}
+   ${seg('readm','Readmitted within 30 days',['Yes','No'],d.readm)}
+  </div>
+ </fieldset>
+ <fieldset class="card"><legend>7. Analysis (completed at the meeting)</legend><div class="grid">
+  ${txa('a-ev','Events (pre-op, intra-op, post-op)',d.an.ev)}
+  ${txa('a-pf','Patient factors',d.an.pf)}
+  ${txa('a-hf','Human (team) factors',d.an.hf)}
+  ${txa('a-sf','System factors',d.an.sf)}
+  <label class="f"><span>Grade of care (NCEPOD)</span><select id="a-goc">${opt(['',...GOC],d.an.goc)}</select></label>
+  ${seg('prev','Was the harm preventable?',['Yes','Potentially','No'],d.an.prev)}
+  ${txa('a-learn','Key learning points',d.an.learn)}
+  ${txa('a-act','Actions agreed (also add them to the action log)',d.an.act)}
+ </div><label class="one" style="margin-top:12px"><input type="checkbox" id="f-done"${d.done?' checked':''}>Case form complete and ready for Friday</label></fieldset>
+ <div class="fbar"><button class="btn pri" type="submit">Save</button><button class="btn" type="button" id="saveNew">Save and add another</button>${IN_CLAUDE?'':'<button class="btn" type="button" id="prForm">Print this case</button>'}<button class="btn" type="button" id="cancel">Cancel</button><span class="sp"></span>${p&&p.id?'<button class="btn warn" type="button" id="delPt">Delete</button>':''}</div>`;
+ $('#addComp').onclick=()=>{$('#comps').insertAdjacentHTML('beforeend',compH());live();$('#comps .comp:last-child .c-n').focus()};
+ $('#cancel').onclick=()=>{clearDraft();go('reg')};
+ $('#saveNew').onclick=()=>savePt(true);
+ if($('#prForm'))$('#prForm').onclick=()=>{$$('#pf details').forEach(x=>x.open=true);printAs('p-form')};
+ if($('#delPt'))$('#delPt').onclick=async()=>{if(await ask(`Delete case ${d.caseNo} (${d.ip})? This removes it from the register.`,'Delete')){const old=D().patients[d.id];await del('patients',d.id);clearDraft();go('reg');toast('Patient deleted','Undo',()=>put('patients',old))}};
+ live();window.scrollTo(0,navY());
+}
+function readForm(){
+ const p={...editing,ip:gv('f-ip'),age:gv('f-age'),sex:rv('sex'),firm:gv('f-firm'),ward:gv('f-ward'),adm:rv('adm'),tri:rv('tri'),asa:rv('asa'),com:gv('f-com'),rep:gv('f-rep'),pres:gv('f-pres'),t:{},by:{}};
+ TP.forEach(([k])=>{p.t[k]=gv('t-'+k);p.by[k]=gv('b-'+k)});
+ const sc=rv('src')||'Direct admission';
+ Object.assign(p,{src:sc,from:sc==='Direct admission'?'':gv('f-from'),sw:sc==='Consult'?'':gv('f-sw'),curg:sc==='Consult'?rv('curg'):'',cout:sc==='Consult'?gv('f-cout'):''});
+ if(sc==='Consult'){p.adm='';p.tri=''}
+ if(sc!=='Transfer in'){p.t.ref='';p.by.ref=''}
+ const ex=sc==='Consult'?'':(rv('exit')||'Discharged home'),out=ex&&ex!=='Discharged home';
+ Object.assign(p,{exit:ex,refTo:out?gv('f-refto'):'',refWhy:out?gv('f-refwhy'):'',refLet:out?rv('reflet'):''});
+ if(!out)OUTK.forEach(k=>{p.t[k]='';p.by[k]=''});
+ Object.assign(p,{wdxT:gv('f-wdx'),fdxT:gv('f-fdx'),basis:cv('basis'),agree:rv('agree'),histo:gv('f-histo'),histoCh:rv('hch'),proc:gv('f-proc'),ncepod:rv('ncepod'),wound:rv('wound'),grade:rv('grade'),who:rv('who')});
+ p.comps=$$('#comps .comp').map(e=>({n:e.querySelector('.c-n').value.trim(),d:e.querySelector('.c-d').value,cd:e.querySelector('.c-cd').value,ssi:e.querySelector('.c-ssi').value,m:e.querySelector('.c-m').value.trim(),s:e.querySelector('.c-s').value})).filter(c=>c.n||c.cd||c.ssi);
+ p.rtt=$('#f-rtt').checked;
+ p.dc=DCI.map((_,i)=>$('#dc'+i).checked);
+ Object.assign(p,{dcDelay:rv('dcd'),dcDays:gv('f-dcdays'),readm:rv('readm'),done:$('#f-done').checked});
+ p.an={ev:gv('a-ev'),pf:gv('a-pf'),hf:gv('a-hf'),sf:gv('a-sf'),goc:gv('a-goc'),prev:rv('prev'),learn:gv('a-learn'),act:gv('a-act')};
+ return p;
+}
+let dT;
+function live(){
+ if(view!=='form'||!$('#strip'))return;
+ const p=readForm(),T=tg(),r=calc(p,T),em=p.adm!=='Elective',sc=srcOf(p),cons=sc==='Consult';
+ $$('#pf .sw').forEach(w=>{w.hidden=!w.dataset.show.split('|').includes(sc)});
+ const ex=cons?'Discharged home':exitOf(p);
+ $$('#pf .sx').forEach(w=>{w.hidden=!w.dataset.exit.split('|').includes(ex)});$('#fs6').hidden=cons;
+ $$('#pf .tlr').forEach(row=>{const k=row.dataset.k;row.hidden=k==='ref'&&sc!=='Transfer in';row.querySelector('.tlk').textContent=tlab(sc,k,ex)});
+ const met=(o,w)=>o.ok==null?'<td>–</td>':o.ok?'<td class="good">Met</td>':`<td class="bad">${w||'Missed'}</td>`;
+ const rows=[
+  cons?['Consult request to surgical review',r.a2c,p.curg?`${fm(r.a2c.tg)} (${p.curg.toLowerCase()} consult)`:'Choose consult urgency']
+      :[sc==='Transfer in'?'Arrival on ward to clerking':'Arrival to clerking',r.a2c,em?(p.tri?`${fm(r.a2c.tg)} (${p.tri})`:'Choose triage'):`${fm(T.el)} (elective)`],
+  [cons?'Surgical review to working diagnosis':'Clerking to working diagnosis',r.c2w,fm(T.c2w)],
+  cons?['Consult request to working diagnosis',r.a2w,'Report only']:['Arrival to working diagnosis',r.a2w,em?`${fm(r.a2w.tg)} (emergency)`:`${fm(r.a2w.tg)} (elective, at admission)`],
+  ['Working to final diagnosis',r.w2f,`Flag if over ${T.w2f} h`,'Flag'],
+  ['Decision to operate to operation',r.d2o,r.d2o.tg!=null?`${fm(r.d2o.tg)} (NCEPOD ${p.ncepod.toLowerCase()})`:'NCEPOD time frame']
+ ];
+ if(sc==='Transfer in')rows.unshift(['Transfer request to arrival on ward',r.trf,'Report only']);
+ if(ex!=='Discharged home')rows.push(['Decision to refer to acceptance',r.rda,'Report only'],['Decision to refer to patient leaving',r.rdd,`Flag if over ${T.rD} h`,'Flag']);
+ $('#strip').innerHTML=`<table><thead><tr><th>Interval</th><th>Target</th><th class="r">Result</th><th>Met?</th></tr></thead><tbody>${rows.map(([l,o,t,w])=>`<tr><td>${l}</td><td style="color:var(--mut)">${esc(t)}</td><td class="num r">${esc(fm(o.v))}</td>${met(o,w)}</tr>`).join('')}<tr><td>${cons?'Time under surgical review':'Length of stay'}</td><td style="color:var(--mut)">Report only</td><td class="num r">${r.los==null?'ND':r.los<0?'check':r.los.toFixed(1)+' days'}</td><td>–</td></tr></tbody></table>${r.neg?'<p class="bad" style="margin:8px 0">A later time is before an earlier one. Check the dates.</p>':''}`;
+ const n=p.dc.filter(Boolean).length;
+ $('#dcCount').innerHTML=n===DCI.length?'<span class="good">Plan complete: 9 of 9</span>':`<span class="bad">Plan incomplete: ${n} of 9</span>`;
+ const od=p.t.op?pYMD(p.t.op.slice(0,10)):null;
+ $$('#comps .comp').forEach(e=>{const dd=e.querySelector('.c-d').value;e.querySelector('.c-pod').textContent=od&&dd?`POD ${Math.round((pYMD(dd)-od)/864e5)}`:'–'});
+ const nf=needs(p,r);
+ $('#need').innerHTML=nf?`<b class="warnc">Case form needed.</b> This patient had a complication, a missed target, a changed diagnosis or a readmission. Complete sections 4 to 7 for Friday.`:'<b class="good">Register entry only.</b> No complication or delay so far; sections 4 to 7 are optional.';
+ clearTimeout(dT);dT=setTimeout(()=>{try{localStorage.setItem(LS+'-draft',JSON.stringify(readForm()))}catch(e){}},400);
+}
+function clearDraft(){clearTimeout(dT);try{localStorage.removeItem(LS+'-draft')}catch(e){}}
+function nextCaseNo(p){
+ const k=wkOf(p)||WK,[y,w]=isoWeek(addD(pYMD(k),6)),pre=`${y}-W${pad(w)}-`;
+ const nums=pts().map(x=>String(x.caseNo||'')).filter(c=>c.startsWith(pre)).map(c=>+c.slice(pre.length)||0);
+ return pre+pad(Math.max(0,...nums)+1);
+}
+async function savePt(again){
+ const p=readForm(),T=tg();
+ if(!p.ip){toast('Enter the hospital inpatient number.');$('#f-ip').focus();return}
+ if(p.src!=='Direct admission'&&!wn(p.from)){toast('Enter the ward the patient came from.');$('#f-from').focus();return}
+ if(isOut(p)&&!wn(p.refTo)){toast('Enter where the patient was referred or transferred to.');$('#f-refto').focus();return}
+ p.from=wn(p.from);p.sw=wn(p.sw);p.refTo=wn(p.refTo);
+ if(calc(p,T).neg&&!await ask('A later time is before an earlier one. Save anyway?','Save anyway'))return;
+ if(!p.id)p.id='p'+Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+ if(!p.caseNo)p.caseNo=nextCaseNo(p);
+ const st=new Date().toISOString();p.updated=st;p.created=p.created||st;
+ await put('patients',p);clearDraft();
+ toast(`Saved case ${p.caseNo}.`);
+ if(again)openForm(null);else{WK=wkOf(p)||WK;go('reg')}
+}
+
+/* =====================================================================
+   Exports: CSV, Excel workbook, printable report, backup
+   ===================================================================== */
+const n0=v=>v==null||v<0?'':Math.round(v);
+const h1=v=>v==null||v<0?'':+(v/60).toFixed(1);
+const PH=['Case number','IP number','Age','Sex','Firm','Source','From ward','Surgical ward','Consult urgency','Consult outcome','Left the surgical team by','Referred or transferred to','Reason for referral out','Referral note sent','Bed','Admission','Triage','ASA','Comorbidities',...TP.map(x=>x[1]),'Arrival to clerking (min)','Clerking to working dx (min)','Arrival to working dx (h)','Working to final dx (h)','Decision to operation (h)','Length of stay (days)','Transfer request to arrival (h)','Decision to refer to acceptance (h)','Decision to refer to leaving (h)','Arrival to clerking met','Arrival to working dx met','Working to final dx over threshold','Decision to operation met','Working diagnosis','Final diagnosis','Basis of final dx','Agreement','Histology','Histology changed dx','Procedure','NCEPOD','Wound class','Lead surgeon grade','WHO checklist','Complications','Highest Clavien-Dindo','SSI','Return to theatre','Discharge plan items (of 9)','Discharge delayed','Days of delay','Readmitted 30 days','Grade of care','Preventable','Learning points','Actions agreed','Case form needed','Case form done','Reported by','Presenter'];
+const yn=b=>b==null?'':b?'Yes':'No';
+function patientRow(p,T){
+ const r=calc(p,T),g=topCD(p),t=p.t||{};
+ return [p.caseNo,p.ip,p.age===''||p.age==null?'':+p.age,p.sex,p.firm,srcOf(p),p.from,p.sw,p.curg,p.cout,srcOf(p)==='Consult'?'':exitOf(p),p.refTo,p.refWhy,p.refLet,p.ward,p.adm,p.tri,p.asa,p.com,...TP.map(x=>fmtDT(t[x[0]])),n0(r.a2c.v),n0(r.c2w.v),h1(r.a2w.v),h1(r.w2f.v),h1(r.d2o.v),r.los==null||r.los<0?'':+r.los.toFixed(1),h1(r.trf.v),h1(r.rda.v),h1(r.rdd.v),yn(r.a2c.ok),yn(r.a2w.ok),r.w2f.ok==null?'':r.w2f.ok?'No':'Yes',yn(r.d2o.ok),p.wdxT,p.fdxT,(p.basis||[]).join('; '),p.agree,p.histo,p.histoCh,p.proc,p.ncepod,p.wound,p.grade,p.who,(p.comps||[]).map(c=>`${c.n||'?'} (${c.cd||'ungraded'})`).join('; '),g>=0?CD[g]:'',(p.comps||[]).map(c=>c.ssi).filter(Boolean).join('; '),p.rtt?'Yes':'No',(p.dc||[]).filter(Boolean).length,p.dcDelay,p.dcDays===''||p.dcDays==null?'':+p.dcDays,p.readm,p.an?.goc,p.an?.prev,p.an?.learn,p.an?.act,needs(p,r)?'Yes':'No',p.done?'Yes':'No',p.rep,p.pres];
+}
+const sortedPts=()=>pts().sort((a,b)=>String(a.caseNo).localeCompare(String(b.caseNo)));
+const allCSV=()=>{const T=tg();return csv([PH,...sortedPts().map(p=>patientRow(p,T))])};
+const regTable=k=>[RH,...regRows(k).map(({p,r,cells})=>[cells[0],p.ip+' ('+p.caseNo+')',cells[2],fm(r.a2c.v),fh(r.a2w.v),fh(r.w2f.v),...cells.slice(6)])];
+const regCSV=()=>csv(regTable(WK));
+const compRows=()=>{const T=tg();const out=[['Case number','IP number','Week (Friday start)','Complication','Date detected','Post-op day','Clavien-Dindo','SSI depth','Management','Status at discharge']];sortedPts().forEach(p=>{const od=p.t?.op?pYMD(p.t.op.slice(0,10)):null;(p.comps||[]).forEach(c=>out.push([p.caseNo,p.ip,wkOf(p)||'',c.n,c.d,od&&c.d?Math.round((pYMD(c.d)-od)/864e5):'',c.cd,c.ssi,c.m,c.s]))});return out};
+const actRows=()=>[['Case number','Action agreed','Owner','Due date','Status','Closed on'],...acts().sort((x,y)=>String(x.due||'9').localeCompare(String(y.due||'9'))).map(a=>[a.caseNo,a.text,a.owner,a.due,a.status||'Open',a.closedAt])];
+const indRows=k=>{const s=pYMD(k),a=ind(k),b=ind(ymd(addD(s,-7)));return [['No.','Indicator','Calculation','This week','Last week'],...a.rows.map((r,i)=>[i+1,r[0],r[1],r[2],b.rows[i][2]])]};
+const sumText=()=>{const s=pYMD(WK),a=ind(WK),b=ind(ymd(addD(s,-7)));return `Weekly surgical morbidity report\nDepartment of Surgery, St. Francis Hospital Nsambya\nWeek ${wkRange(WK)}, presented ${fmtD(addD(s,7))}\n\n`+a.rows.map((r,i)=>`${i+1}. ${r[0]}: ${r[2]} (last week: ${b.rows[i][2]})`).join('\n')};
+
+/* ---- minimal .xlsx writer (stored zip, no compression) ---- */
+const CRC=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return b=>{let c=0xFFFFFFFF;for(let i=0;i<b.length;i++)c=t[(c^b[i])&255]^(c>>>8);return (c^0xFFFFFFFF)>>>0}})();
+function zip(files){
+ const enc=new TextEncoder(),parts=[],cd=[];let off=0;
+ const d=new Date(),dt=((d.getHours()<<11)|(d.getMinutes()<<5)|(d.getSeconds()>>1))&0xFFFF,dd=(((d.getFullYear()-1980)<<9)|((d.getMonth()+1)<<5)|d.getDate())&0xFFFF;
+ for(const [name,str] of files){
+  const nb=enc.encode(name),data=enc.encode(str),crc=CRC(data);
+  const h=new DataView(new ArrayBuffer(30));
+  h.setUint32(0,0x04034b50,true);h.setUint16(4,20,true);h.setUint16(6,0x0800,true);h.setUint16(8,0,true);h.setUint16(10,dt,true);h.setUint16(12,dd,true);h.setUint32(14,crc,true);h.setUint32(18,data.length,true);h.setUint32(22,data.length,true);h.setUint16(26,nb.length,true);h.setUint16(28,0,true);
+  parts.push(new Uint8Array(h.buffer),nb,data);
+  const c=new DataView(new ArrayBuffer(46));
+  c.setUint32(0,0x02014b50,true);c.setUint16(4,20,true);c.setUint16(6,20,true);c.setUint16(8,0x0800,true);c.setUint16(10,0,true);c.setUint16(12,dt,true);c.setUint16(14,dd,true);c.setUint32(16,crc,true);c.setUint32(20,data.length,true);c.setUint32(24,data.length,true);c.setUint16(28,nb.length,true);c.setUint32(42,off,true);
+  cd.push(new Uint8Array(c.buffer),nb);
+  off+=30+nb.length+data.length;
+ }
+ const cdLen=cd.reduce((s,a)=>s+a.length,0),e=new DataView(new ArrayBuffer(22));
+ e.setUint32(0,0x06054b50,true);e.setUint16(8,files.length,true);e.setUint16(10,files.length,true);e.setUint32(12,cdLen,true);e.setUint32(16,off,true);
+ return new Blob([...parts,...cd,new Uint8Array(e.buffer)],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+}
+const xesc=v=>String(v).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g,'');
+const colName=i=>{let s='';i++;while(i){const m=(i-1)%26;s=String.fromCharCode(65+m)+s;i=Math.floor((i-1)/26)}return s};
+function sheetXML(rows,title){
+ const all=title?[[title],[],...rows]:rows,hdr=title?2:0;
+ const widths=[];all.forEach(r=>r.forEach((v,i)=>{widths[i]=Math.min(60,Math.max(widths[i]||8,String(v??'').length+2))}));
+ const body=all.map((r,ri)=>`<row r="${ri+1}">${r.map((v,ci)=>{const ref=colName(ci)+(ri+1),st=ri===hdr||(title&&ri===0)?' s="1"':'';if(v===''||v==null)return st?`<c r="${ref}"${st}/>`:'';if(typeof v==='number'&&isFinite(v))return `<c r="${ref}"${st}><v>${v}</v></c>`;return `<c r="${ref}" t="inlineStr"${st}><is><t xml:space="preserve">${xesc(v)}</t></is></c>`}).join('')}</row>`).join('');
+ return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="${hdr+1}" topLeftCell="A${hdr+2}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${widths.map((w,i)=>`<col min="${i+1}" max="${i+1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${body}</sheetData></worksheet>`;
+}
+function xlsxBlob(sheets){
+ const files=[
+  ['[Content_Types].xml',`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((_,i)=>`<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>`],
+  ['_rels/.rels',`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+  ['xl/workbook.xml',`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${sheets.map((s,i)=>`<sheet name="${xesc(s.name)}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join('')}</sheets></workbook>`],
+  ['xl/_rels/workbook.xml.rels',`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((_,i)=>`<Relationship Id="rId${i+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i+1}.xml"/>`).join('')}<Relationship Id="rId${sheets.length+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`],
+  ['xl/styles.xml',`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`],
+  ...sheets.map((s,i)=>[`xl/worksheets/sheet${i+1}.xml`,sheetXML(s.rows,s.title)])
+ ];
+ return zip(files);
+}
+function workbookSheets(){
+ const T=tg(),wr=wkRange(WK);
+ return [
+  {name:'Register',title:`Weekly register, ${wr}`,rows:regTable(WK)},
+  {name:'Indicators',title:`Summary indicators, ${wr}`,rows:indRows(WK)},
+  {name:'All patients',rows:[PH,...sortedPts().map(p=>patientRow(p,T))]},
+  {name:'Complications',rows:compRows()},
+  {name:'Action log',rows:actRows()},
+  {name:'Targets',rows:[['Target','Value','Unit'],...TF.map(([k,l,u])=>[l,T[k],u])]}
+ ];
+}
+function xlsxDownload(){saveBlob(`morbidity-${WK}.xlsx`,xlsxBlob(workbookSheets()))}
+
+/* ---- printable weekly report ---- */
+function reportHTML(){
+ const s=pYMD(WK),rows=regRows(WK),a=ind(WK),b=ind(ymd(addD(s,-7))),t=ymd(today);
+ const open=acts().filter(x=>x.status!=='Closed').sort((x,y)=>String(x.due||'9').localeCompare(String(y.due||'9')));
+ const forms=rows.filter(({p,r})=>needs(p,r));
+ const tbl=(h,rs)=>`<table><thead><tr>${h.map(x=>`<th>${esc(x)}</th>`).join('')}</tr></thead><tbody>${rs.map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+ return `<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin:0 0 8px">${$('#logo')?`<img src="${$('#logo').src}" alt="St. Francis Hospital Nsambya logo" style="height:60px;width:auto">`:''}${$('#logo2')?`<img src="${$('#logo2').src}" alt="Uganda Martyrs University logo" style="height:60px;width:auto">`:''}</div><h1>Weekly surgical morbidity report</h1>
+ <p>Department of Surgery, St. Francis Hospital Nsambya · Week ${esc(wkRange(WK))} · Presented ${esc(fmtD(addD(s,7)))} · Morbidity only.</p>
+ <h2>Summary indicators</h2>${tbl(['No.','Indicator','This week','Last week'],a.rows.map((r,i)=>[i+1,r[0],r[2],b.rows[i][2]]))}
+ <h2>Weekly register (${rows.length} discharged)</h2>${rows.length?tbl(RH,regTable(WK).slice(1)):'<p>No patients discharged this week.</p>'}
+ <p>S = same, R = refined, D = different · ND = not documented</p>
+ <h2>Cases for discussion (${forms.length})</h2>${forms.length?tbl(['Case','IP number','Working → final diagnosis','Procedure','Complications (Clavien-Dindo)','Grade of care','Preventable'],forms.map(({p})=>[p.caseNo,p.ip,`${p.wdxT||'–'} → ${p.fdxT||'–'}`,p.proc||'–',(p.comps||[]).map(c=>`${c.n||'?'} (${c.cd||'ungraded'})`).join('; ')||'None',p.an?.goc||'',p.an?.prev||''])):'<p>None this week.</p>'}
+ <h2>Open actions (${open.length})</h2>${open.length?tbl(['Case','Action agreed','Owner','Due','Status'],open.map(x=>[x.caseNo||'–',x.text,x.owner||'–',x.due?(fmtD(pYMD(x.due))+(x.due<t?' · overdue':'')):'–',x.status||'Open'])):'<p>No open actions.</p>'}
+ <div class="sig"><div>Compiled by</div><div>Reviewed by (Mr. Mugisa B.D.)</div><div>Date</div></div>`;
+}
+function buildReport(){$('#report').innerHTML=reportHTML()}
+const REPCSS='@page{size:A4 landscape;margin:12mm}body{font:11pt/1.4 system-ui,Arial,sans-serif;color:#000;background:#fff;margin:16px}h1{font-size:18pt;margin:0 0 6px}h2{font-size:13pt;margin:18px 0 6px}p{margin:0 0 6px}table{border-collapse:collapse;width:100%;font-size:9.5pt}th{text-align:left;border-bottom:1.5pt solid #000;padding:3pt 4pt;vertical-align:bottom}td{border-bottom:.5pt solid #999;padding:3pt 4pt;vertical-align:top}tr{break-inside:avoid}.sig{margin-top:40px;display:flex;gap:60px}.sig div{flex:1;border-top:.5pt solid #000;padding-top:6px}.pb{margin:0 0 14px}@media print{.pb{display:none}}';
+const reportDoc=()=>`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Weekly morbidity report ${esc(WK)}</title><style>${REPCSS}</style></head><body><p class="pb"><button onclick="print()">Print or save as PDF</button></p>${reportHTML()}</body></html>`;
+function printAs(cls){
+ if(IN_CLAUDE){if(cls==='p-report')saveBlob(`morbidity-report-${WK}.html`,new Blob([reportDoc()],{type:'text/html'}));return}
+ if(cls==='p-report')buildReport();
+ document.body.classList.add(cls);
+ const done=()=>{document.body.classList.remove(cls);window.removeEventListener('afterprint',done)};
+ window.addEventListener('afterprint',done);
+ setTimeout(()=>{window.print();setTimeout(done,1000)},50);
+}
+
+/* ---- backup and restore ---- */
+async function backup(){
+ const stamp=new Date(),X=D();
+ const data={app:'nsambya-morbidity',version:1,exported:stamp.toISOString(),patients:X.patients,actions:X.actions,targets:X.targets};
+ const ok=await download(`morbidity-backup-${ymd(stamp)}.json`,JSON.stringify(data,null,1),'application/json');
+ if(ok===false)return;
+ L.lastBackup=stamp.toISOString();saveL();render();
+ if(!IN_CLAUDE)toast('Backup downloaded. Keep the file safe.');
+}
+async function mergeBackup(o){
+ if(!o||o.app!=='nsambya-morbidity'||typeof o.patients!=='object')throw new Error('not a backup');
+ let added=0,updated=0;const X=D();
+ for(const kind of ['patients','actions'])for(const [id,x] of Object.entries(o[kind]||{})){
+  if(!x||typeof x!=='object')continue;
+  const cur=X[kind][id],rec={...x,id};
+  if(!cur){await put(kind,rec,true);added++}
+  else if(String(x.updated||x.created||'')>String(cur.updated||cur.created||'')){await put(kind,rec,true);updated++}
+ }
+ if(o.targets&&!X.targets)await putTargets(o.targets);
+ render();return [added,updated];
+}
+$('#restoreFile').onchange=async e=>{
+ const f=e.target.files[0];e.target.value='';if(!f)return;
+ try{const [a,u]=await mergeBackup(JSON.parse(await f.text()));render();toast(`Restored: ${a} added, ${u} updated.`)}
+ catch(err){toast('That file is not a backup from this tool.')}
+};
+
+/* =====================================================================
+   Events and start
+   ===================================================================== */
+$$('.tab').forEach(t=>t.onclick=()=>{if(t.dataset.v==='form'){if(view!=='form')openForm(null)}else go(t.dataset.v)});
+$('#wkPrev').onclick=()=>{WK=ymd(addD(pYMD(WK),-7));render()};
+$('#wkNext').onclick=()=>{WK=ymd(addD(pYMD(WK),7));render()};
+$('#addPt').onclick=()=>openForm(null);
+/* ---- open the register on another device ---- */
+const CLAUDE_URL='https://claude.ai/artifact/FYQUvW4sDJYLi4hf37Z8Ts';
+const SHARE_URL=IN_CLAUDE?CLAUDE_URL:/^https?:/.test(location.protocol)?location.origin+location.pathname:'';
+function openShare(){
+ const u=SHARE_URL;
+ $('#shTxt').textContent=IN_CLAUDE?"Scan this with your phone's camera, or open the link on any phone or computer where you are signed in to Claude with this same account. Every device shows the same register, because entries are kept in the register's shared database.":USE_FB?"Scan this or send the link. Colleagues sign in with their Google account. Add each colleague's Gmail under Targets and data → Members first.":u?"This copy keeps entries in each browser. To move entries, use Back up all data here, then Restore from backup on the other device.":"This copy is a file on this device, so entries stay here. To move them, use Back up all data here, then Restore from backup on the other device.";
+ $('#shLink').value=u;$('#shLink').hidden=!u;$('#shCopy').hidden=!u;
+ let svg='';try{if(u&&typeof qrcode==='function'){const q=qrcode(0,'M');q.addData(u);q.make();svg=q.createSvgTag(4,2)}}catch(e){}
+ $('#shQR').innerHTML=svg;$('#shQR').hidden=!svg;
+ $('#shareDlg').hidden=false;$('#shClose').focus();
+}
+$('#shareBtn').onclick=openShare;
+$('#shClose').onclick=()=>{$('#shareDlg').hidden=true};
+$('#shareDlg').onclick=e=>{if(e.target===e.currentTarget)e.currentTarget.hidden=true};
+$('#shCopy').onclick=()=>copy($('#shLink').value);
+document.addEventListener('keydown',e=>{if(e.key==='Escape')$('#shareDlg').hidden=true});
+$('#resume').onclick=()=>{let dr=null;try{dr=JSON.parse(localStorage.getItem(LS+'-draft')||'null')}catch(e){}if(dr)openForm(dr)};
+$('#q').oninput=()=>renderReg();
+$('#cpReg').onclick=()=>copy(regTable(WK).map(r=>r.join('\t')).join('\n'));
+$('#dlReg').onclick=()=>download(`morbidity-register-${WK}.csv`,regCSV());
+$('#dlXls').onclick=()=>xlsxDownload();
+$('#prRep').onclick=$('#prRep2').onclick=()=>printAs('p-report');
+$('#cpSum').onclick=()=>copy(sumText());
+$('#dlShot').onclick=()=>{const cv=$('#shot');drawShot();if(!cv.toBlob){toast('This browser cannot make the image.');return}cv.toBlob(b=>{if(b)saveBlob(`morbidity-summary-${WK}.png`,b);else toast('The image could not be made.')},'image/png')};
+try{document.fonts&&document.fonts.ready.then(()=>{if(view==='ind')drawShot()})}catch(e){}
+$('#dlSum').onclick=()=>download(`morbidity-indicators-${WK}.csv`,csv(indRows(WK)));
+$('#pf').addEventListener('input',live);
+$('#pf').addEventListener('change',live);
+$('#pf').addEventListener('click',e=>{const n=e.target.closest('[data-now]');if(n){$('#t-'+n.dataset.now).value=nowDT();live()}const rm=e.target.closest('.rm');if(rm){rm.closest('.comp').remove();live()}});
+$('#pf').addEventListener('submit',e=>{e.preventDefault();savePt(false)});
+$('#pf').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.tagName==='INPUT')e.preventDefault()});
+$('#af').addEventListener('submit',e=>{e.preventDefault();const text=gv('a-text');if(!text){toast('Write the action first.');$('#a-text').focus();return}const st=new Date().toISOString();put('actions',{id:'a'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),caseNo:gv('a-case'),text,owner:gv('a-owner'),due:gv('a-due'),status:'Open',closedAt:'',created:st,updated:st});$('#af').reset();toast('Action added.')});
+$('#tf').addEventListener('submit',e=>{e.preventDefault();const t={};TF.forEach(([k])=>{const v=parseFloat(gv('tg-'+k));t[k]=isFinite(v)&&v>=0?v:DEF[k]});putTargets(t).then(r=>{if(r!==false)toast('Targets saved. Every week is recalculated.')})});
+window.addEventListener('storage',e=>{if(e.key===LS){L=loadL();render()}});
+
+/* ---- connect to the shared database (claude.ai page only) ---- */
+async function connect(){
+ const use=n=>window.claude.use(n).catch(()=>null);
+ use('downloads').then(d=>{DL=d});
+ const timer=setTimeout(()=>{if(mode==='connecting'){mode='device';render()}},10000);
+ const db=await use('db');
+ if(!db){clearTimeout(timer);mode='device';render();return}
+ DB=db;
+ const fail=()=>{clearTimeout(timer);if(mode!=='device'){mode='device';render();toast('The shared register stopped responding. New entries are saved on this device.')}};
+ const sub=(col,key)=>db.collection(col).onSnapshot(sn=>{const o={};sn.docs.forEach(x=>{o[x.id]={...plain(x.data()||{}),id:x.id}});S[key]=o;mode='shared';lastSync=new Date();if(!sn.metadata||!sn.metadata.fromCache)clearTimeout(timer);if(view!=='form')render();else renderBand()},fail);
+ sub('patients','patients');sub('actions','actions');
+ db.doc('config/targets').onSnapshot(sn=>{S.targets=sn.exists?plain(sn.data()):null;if(view!=='form')render();if(view==='tgt'&&!document.activeElement?.id?.startsWith('tg-'))renderTgtForm()},()=>{});
+}
+if(IN_CLAUDE){$('#prRep').textContent=$('#prRep2').textContent='Download printable report'}
+
+/* ---- website version: Google sign-in and the Firebase database ---- */
+const loadJS=src=>new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=()=>rej(new Error(src));document.head.appendChild(s)});
+function signIn(){
+ if(!window.firebase)return;
+ const a=firebase.auth(),p=new firebase.auth.GoogleAuthProvider();p.setCustomParameters({prompt:'select_account'});
+ return a.signInWithPopup(p).catch(e=>{if(e&&['auth/popup-blocked','auth/operation-not-supported-in-this-environment'].includes(e.code))return a.signInWithRedirect(p).catch(signinErr);signinErr(e)});
+}
+function signOut(){return window.firebase?firebase.auth().signOut():Promise.resolve()}
+function signinErr(e){
+ if(!e||['auth/popup-closed-by-user','auth/cancelled-popup-request'].includes(e.code))return;
+ toast(e.code==='auth/unauthorized-domain'?'This web address is not yet allowed. The admin must add it in Firebase under Authentication → Settings → Authorized domains.':e.code==='auth/network-request-failed'?'No network. Try again when you are online.':'Sign-in did not work. Open this page in Chrome or Safari and try again.');
+}
+async function connectFB(){
+ try{for(const m of ['app','auth','firestore'])await loadJS(`https://www.gstatic.com/firebasejs/${FBV}/firebase-${m}-compat.js`)}
+ catch(e){mode='device';render();toast('The shared register could not load. Entries are saved on this device until the network is back.');return}
+ firebase.initializeApp(FIREBASE);
+ const db=firebase.firestore();
+ try{await db.enablePersistence({synchronizeTabs:true})}catch(e){}
+ DB=db;
+ const auth=firebase.auth();
+ auth.getRedirectResult().catch(signinErr);
+ let unsub=[];
+ auth.onAuthStateChanged(u=>{
+  unsub.forEach(f=>{try{f()}catch(e){}});unsub=[];
+  me=u;S={patients:{},actions:{},targets:null};members=null;lastSync=null;readOnly=false;offline=false;
+  if(!u){isAdm=false;mode='signin';render();return}
+  isAdm=ADMINS.includes(String(u.email||'').toLowerCase());
+  mode='connecting';render();
+  const seen={},opt={includeMetadataChanges:true};
+  const deny=e=>{if(e&&e.code==='permission-denied'){mode='denied'}else{mode='device';toast('The shared register stopped responding. New entries are saved on this device.')}render()};
+  const sub=(col,key)=>unsub.push(db.collection(col).onSnapshot(opt,sn=>{const o={};sn.docs.forEach(x=>{o[x.id]={...plain(x.data()||{}),id:x.id}});S[key]=o;seen[key]=1;offline=!!(sn.metadata&&sn.metadata.fromCache);if(!offline)lastSync=new Date();if(mode==='connecting'&&seen.patients&&seen.actions)mode='shared';if(mode!=='shared')return;if(view!=='form')render();else renderBand()},deny));
+  sub('patients','patients');sub('actions','actions');
+  unsub.push(db.doc('config/targets').onSnapshot(sn=>{S.targets=sn.exists?plain(sn.data()):null;if(mode!=='shared')return;if(view!=='form')render();if(view==='tgt'&&!document.activeElement?.id?.startsWith('tg-'))renderTgtForm()},()=>{}));
+  unsub.push(db.doc('config/members').onSnapshot(sn=>{const d=sn.exists?sn.data():null;members=d&&Array.isArray(d.emails)?d.emails:[];if(mode==='shared'&&view==='tgt')renderMembers()},()=>{}));
+ });
+}
+
+/* expose for testing */
+window.MT={get mode(){return mode},get me(){return me},get members(){return members},get S(){return S},backup,calc,ind,tg,regRows,regTable,patientRow,PH,workbookSheets,xlsxBlob,mergeBackup,nextCaseNo,wkStart,ymd,get L(){return L},set WK(v){WK=v},get WK(){return WK},render,buildReport,allCSV,compRows};
+go('reg');
+if(IN_CLAUDE)connect();else if(USE_FB)connectFB();
+</script>
+</body>
+</html>
