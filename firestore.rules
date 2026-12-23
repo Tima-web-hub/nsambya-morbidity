@@ -24,6 +24,11 @@ service cloud.firestore {
       allow read, create, update: if isMember();
       allow delete: if isAdmin();
     }
+    // Cloud copies: the admin adds and opens them. Nobody can change or delete one from the website.
+    match /backups/{id} {
+      allow read, create: if isAdmin();
+      match /parts/{n} { allow read, create: if isAdmin(); }
+    }
     match /config/targets { allow read: if isMember(); allow write: if isAdmin(); }
     match /config/members { allow read: if isMember(); allow write: if isAdmin(); }
   }

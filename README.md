@@ -29,6 +29,14 @@ Firebase → Firestore Database → Rules and press Publish.
 On the claude.ai page: Targets and data → **Back up all data** (saves a .json file).
 On the website, signed in: Targets and data → **Restore from backup** → choose that file.
 
+## Cloud copies
+
+The first time the admin opens the register online each week (Friday to Thursday), a full copy is
+saved in Firestore under `backups`. **Targets and data → Cloud copies** (admin only) lists the
+copies, shows what was changed or deleted since, and restores one entry at a time. The website
+cannot change or delete a copy; old ones can be removed in the Firebase console.
+Keep a downloaded backup file outside Firebase as well.
+
 ## Updating the website
 
 Every change to `index.html` on the `main` branch goes live within about a minute.

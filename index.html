@@ -193,7 +193,7 @@ details.key dd{margin:0}
 .gate p{margin:0 0 12px}
 .mem{list-style:none;margin:0;padding:0}
 .mem li{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
-.mem li span{overflow-wrap:anywhere}
+.mem li span{overflow-wrap:anywhere}.mem li .btn{flex:none}
 .foot{padding:8px 0 40px;text-align:center;color:var(--mut);font-size:13px}
 .foot p{margin:4px 0}
 .foot b{color:var(--ink)}
@@ -353,6 +353,10 @@ details.key dd{margin:0}
  <div class="card">
   <div class="ch"><h2>Your data</h2></div>
   <div id="store"></div>
+ </div>
+ <div class="card" id="cloudCard" hidden>
+  <div class="ch"><h2>Cloud copies</h2></div>
+  <div id="cloud"></div>
  </div>
 </section>
 
@@ -718,7 +722,7 @@ function renderStore(){
  const np=pts().length,na=acts().length;
  $('#store').innerHTML=(mode==='shared'&&USE_FB?`<p style="margin:0 0 8px"><b>Shared register.</b> Entries are saved to the department's online database and show for every approved member, on any phone or computer. They stay on this phone when the network drops and sync when it returns. A backup file is still a good record to keep.</p>`:mode==='shared'?`<p style="margin:0 0 8px"><b>Shared register.</b> Entries are saved to this page's database, so they show on your phone and laptop and for colleagues you share the page with. ${readOnly?'You have view-only access here; ask the owner for Contributor access to add entries.':'Colleagues need Contributor access to add entries.'} A backup file is still a good record to keep.</p>`:`<p style="margin:0 0 8px"><b>Saved in this browser on this device.</b> ${ONLINE?'The shared register could not be reached, so entries stay in this browser.':'Nothing is sent anywhere.'} Clearing the browser's data deletes the entries, so back up every Friday and keep the file somewhere safe (email it to yourself or copy it to a flash disk).</p>`)+`<p class="note" style="margin:0">${np} ${np===1?'patient':'patients'} and ${na} ${na===1?'action':'actions'} stored.${L.lastBackup?' Last backup from this device '+esc(new Date(L.lastBackup).toLocaleString('en-GB'))+'.':' No backup yet.'} Record hospital inpatient numbers only, never names.</p>
  <div class="tool" style="margin:12px 0 0"><button class="btn pri" type="button" id="bk">Back up all data</button><button class="btn" type="button" id="rs">Restore from backup</button><button class="btn" type="button" id="dlAll">Download all patients (CSV)</button><button class="btn" type="button" id="dlX2">Download Excel (.xlsx)</button></div>
- <p class="note" style="margin-top:12px">Restore adds the entries in a backup file, including one made with the offline file version of this tool, and keeps the newer copy of any patient saved in both places.</p>`;
+ <p class="note" style="margin-top:12px">Restore adds the entries in a backup file, including one made with the offline file version of this tool, and keeps the newer copy of any patient saved in both places. It does not undo a later change${USE_FB?isAdm?'; use Cloud copies below for that':'; ask the admin for an earlier version':''}.</p>`;
  $('#bk').onclick=backup;$('#rs').onclick=()=>$('#restoreFile').click();
  $('#dlAll').onclick=()=>download('morbidity-all-patients.csv',allCSV());
  $('#dlX2').onclick=()=>xlsxDownload();
@@ -752,7 +756,7 @@ function saveMembers(list){members=[...new Set(list)];DB.doc('config/members').s
 function render(){
  renderBand();renderNotice();
  if(!renderGate())return;
- if(view==='reg')renderReg();else if(view==='ind')renderInd();else if(view==='act')renderAct();else if(view==='tgt'){renderStore();renderMembers()}
+ if(view==='reg')renderReg();else if(view==='ind')renderInd();else if(view==='act')renderAct();else if(view==='tgt'){renderStore();renderMembers();renderCloud()}
 }
 const navY=()=>{const t=$('.top');return t?t.offsetTop+t.offsetHeight:0};
 function go(v){
@@ -1109,6 +1113,110 @@ function printAs(cls){
  setTimeout(()=>{window.print();setTimeout(done,1000)},50);
 }
 
+/* ---- cloud copies (website, admin only) ----
+   backups/{id} describes a copy; backups/{id}/parts/{n} holds its records as text.
+   Copies are written once in a single batch. firestore.rules lets the admin create and read
+   them and lets nobody change or delete them. The first copy of each Friday-to-Thursday week
+   is made when the admin opens the register online. */
+let copies=null,copiesErr='',copyOpen=null,copyBusy=false,autoTried='',srv={};
+const PART=200000;
+const copyRef=id=>DB.collection('backups').doc(id);
+function copyBatch(b,id,meta,data){
+ const parts=[];let cur={},n=0;
+ const flush=()=>{if(n){parts.push(JSON.stringify(cur));cur={};n=0}};
+ for(const k of ['patients','actions'])for(const [i,x] of Object.entries(data[k]||{})){
+  const z=JSON.stringify(x).length;if(n&&n+z>PART)flush();
+  (cur[k]=cur[k]||{})[i]=x;n+=z+40;
+ }
+ flush();
+ const m={created:new Date().toISOString(),by:myEmail(),patients:Object.keys(data.patients||{}).length,actions:Object.keys(data.actions||{}).length,parts:parts.length,targets:JSON.stringify(data.targets||null),...meta};
+ b.set(copyRef(id),m);parts.forEach((t,i)=>b.set(copyRef(id).collection('parts').doc(String(i)),{data:t}));
+ return {...m,id};
+}
+async function makeCopy(kind){
+ const now=new Date(),id=kind==='weekly'?'week-'+ymd(wkStart(now)):kind+'-'+now.toISOString().replace(/[:.]/g,'-');
+ const b=DB.batch(),m=copyBatch(b,id,{kind},plain({patients:S.patients,actions:S.actions,targets:S.targets}));
+ await b.commit();
+ copies=[m,...(copies||[]).filter(x=>x.id!==id)];return m;
+}
+async function loadCopies(){
+ try{const q=await DB.collection('backups').get({source:'server'});copies=q.docs.map(d=>({...plain(d.data()),id:d.id})).sort((a,b)=>String(b.created).localeCompare(String(a.created)));copiesErr=''}
+ catch(e){copiesErr=e&&e.code==='permission-denied'?'rule':'net'}
+}
+async function autoCopy(){
+ if(!isAdm||mode!=='shared'||offline||copyBusy||!srv.patients||!srv.actions||!Object.keys(S.patients).length)return;
+ const wk='week-'+ymd(wkStart(new Date()));if(autoTried===wk)return;
+ autoTried=wk;copyBusy=true;
+ await loadCopies();
+ if(copies&&!copiesErr&&!copies.some(c=>c.id===wk)){
+  try{await makeCopy('weekly');toast("This week's cloud copy is saved.")}catch(e){await loadCopies();if(!(copies||[]).some(c=>c.id===wk)){copiesErr=copiesErr||'save'}}
+ }
+ copyBusy=false;if(view==='tgt')renderCloud();
+}
+async function readCopy(id){
+ const c=copies.find(x=>x.id===id),q=await copyRef(id).collection('parts').get({source:'server'});
+ if(q.docs.length!==c.parts)throw new Error('incomplete copy');
+ const o={patients:{},actions:{},targets:JSON.parse(c.targets||'null')};
+ q.docs.forEach(d=>{const x=JSON.parse(d.data().data);Object.assign(o.patients,x.patients||{});Object.assign(o.actions,x.actions||{})});
+ return o;
+}
+const bare=x=>{const y=plain(x);['updated','updatedBy','id'].forEach(k=>delete y[k]);return y};
+const canon=x=>Array.isArray(x)?x.map(canon):x&&typeof x==='object'?Object.fromEntries(Object.keys(x).sort().filter(k=>x[k]!=null&&x[k]!=='').map(k=>[k,canon(x[k])])):x;
+const sameRec=(a,b)=>JSON.stringify(canon(bare(a)))===JSON.stringify(canon(bare(b)));
+function recDiff(kind,old,now){
+ const out=[];
+ if(kind==='patients'){const T=tg(),a=patientRow(old,T),b=patientRow(now,T);
+  PH.forEach((h,i)=>{if(/\((min|h|days)\)$| met$|over threshold|Case form needed/.test(h))return;if(String(a[i]??'')!==String(b[i]??''))out.push([h,a[i],b[i]])})}
+ else [['Action','text'],['Owner','owner'],['Due','due'],['Status','status']].forEach(([h,k])=>{if(String(old[k]||'')!==String(now[k]||''))out.push([h,old[k],now[k]])});
+ return out;
+}
+const recName=(kind,x)=>kind==='patients'?`${x.caseNo||'Case'} · ${x.ip||'no number'}`:`Action: ${x.text||''}`;
+const copyName=c=>c.kind==='weekly'?'Weekly copy':c.kind==='before'?'Before restoring '+(c.note||'an entry'):'Copy made by you';
+function renderCloud(){
+ const card=$('#cloudCard');card.hidden=!(USE_FB&&mode==='shared'&&isAdm);if(card.hidden)return;
+ const C=$('#cloud');
+ if(copiesErr==='rule'){C.innerHTML='<p><b>Not switched on yet.</b> Publish the latest access rule in Firebase (Firestore Database → Rules), then reload this page.</p>';return}
+ let h=`<p class="note">A full copy of the register is saved online each week, the first time you open it from Friday onwards. Only you can open these copies, and nobody can change or delete them here. They are kept in the same Firebase project, so still keep a backup file somewhere else.</p>`;
+ if(copiesErr)h+=`<p class="warnc">${copiesErr==='save'?"This week's copy could not be saved.":'The copies could not be loaded.'} Check the network and reload the page.</p>`;
+ h+=`<div class="tool"><button class="btn pri" type="button" id="ccNow"${copyBusy?' disabled':''}>Save a cloud copy now</button></div>`;
+ if(copyOpen){
+  const c=copyOpen.c,o=copyOpen.o,rows=[];
+  for(const k of ['patients','actions'])for(const [id,x] of Object.entries(o[k])){const n=S[k][id];if(!n)rows.push([k,id,x,null]);else if(!sameRec(x,n))rows.push([k,id,x,n])}
+  const gone=rows.filter(x=>!x[3]).length;
+  h+=`<p style="margin:6px 0"><b>${esc(copyName(c))}, ${esc(whenT(c.created))}</b></p><div class="tool"><button class="btn sm" type="button" id="ccBack">Back to all copies</button><button class="btn sm" type="button" id="ccDl">Download this copy</button>${gone>1?`<button class="btn sm" type="button" id="ccAll">Restore all ${gone} deleted</button>`:''}</div>`;
+  h+=rows.length?`<p class="note">${rows.length} ${rows.length===1?'entry differs':'entries differ'} from the register today.</p><ul class="mem">${rows.map(([k,id,x,n],i)=>{const d=n?recDiff(k,x,n):[];return `<li><span><b>${esc(recName(k,x))}</b> ${n?'<span class="chip amb">Changed</span>':'<span class="chip bad">Deleted</span>'}${n?`<br><small>${d.length?d.slice(0,12).map(([l,a,b])=>`${esc(l)}: <b>${esc(a===''||a==null?'blank':a)}</b> in this copy, ${esc(b===''||b==null?'blank':b)} now`).join('<br>')+(d.length>12?`<br>and ${d.length-12} more`:''):'Other details in the form differ.'}${n.updatedBy?`<br>Last saved by ${esc(n.updatedBy)}, ${esc(whenT(n.updated))}`:''}</small>`:''}</span><button type="button" class="btn sm" data-cr="${i}">Restore</button></li>`}).join('')}</ul>`:'<div class="empty">Every entry in this copy is the same in the register today.</div>';
+  C.innerHTML=h;
+  $('#ccBack').onclick=()=>{copyOpen=null;renderCloud()};
+  $('#ccDl').onclick=()=>download(`morbidity-cloud-copy-${String(c.created).slice(0,10)}.json`,JSON.stringify({app:'nsambya-morbidity',version:1,exported:c.created,...o},null,1),'application/json');
+  if($('#ccAll'))$('#ccAll').onclick=async()=>{if(!await ask(`Bring back ${gone} deleted entries from this copy?`,'Restore'))return;let k=0;for(const [kd,id,x] of rows.filter(x=>!x[3]))if(!S[kd][id]){await put(kd,stamped(x,id),true);k++}render();toast(`${k} entries restored.`)};
+  $$('#cloud [data-cr]').forEach(b=>b.onclick=()=>restoreRec(...rows[+b.dataset.cr].slice(0,3)));
+ }else{
+  h+=copies==null?'<p class="note">Loading copies…</p>':copies.length?`<ul class="mem">${copies.map(c=>`<li><span><b>${esc(copyName(c))}</b><br><small>${esc(new Date(c.created).toLocaleString('en-GB',{day:'numeric',month:'short',year:'numeric',hour:'numeric',minute:'2-digit'}))} · ${c.patients} ${c.patients===1?'patient':'patients'}, ${c.actions} ${c.actions===1?'action':'actions'}</small></span><button type="button" class="btn sm" data-co="${esc(c.id)}">Open</button></li>`).join('')}</ul>`:'<div class="empty">No copies yet.</div>';
+  C.innerHTML=h;
+  $$('#cloud [data-co]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{const o=await readCopy(b.dataset.co);copyOpen={c:copies.find(x=>x.id===b.dataset.co),o};renderCloud()}catch(e){b.disabled=false;toast('That copy could not be opened. Check the network and try again.')}});
+ }
+ $('#ccNow').onclick=async()=>{
+  if(offline||!srv.patients||!srv.actions){toast('Connect to the internet first, so the copy is complete.');return}
+  copyBusy=true;renderCloud();
+  try{await makeCopy('manual');toast('Cloud copy saved.')}catch(e){toast('The cloud copy could not be saved. Check the network and try again.')}
+  copyBusy=false;renderCloud();
+ };
+}
+const stamped=(x,id)=>({...plain(x),id,updated:new Date().toISOString(),updatedBy:myEmail()});
+/* The version being replaced is saved as its own copy in the same batch, so a restore can be reversed later. */
+async function restoreRec(kind,id,x){
+ if(offline){toast('Connect to the internet first.');return}
+ const nm=recName(kind,x);
+ if(!await ask(S[kind][id]?`Replace ${nm} with the version in this copy? Changes made since then will be replaced. Today's version is kept as its own cloud copy.`:`Bring back ${nm}?`,'Restore'))return;
+ const now=S[kind][id]?plain(S[kind][id]):null,rec=stamped(x,id);
+ try{
+  const b=DB.batch();let m=null;
+  if(now)m=copyBatch(b,'before-'+new Date().toISOString().replace(/[:.]/g,'-'),{kind:'before',note:nm},{[kind]:{[id]:now}});
+  b.set(DB.doc(kind+'/'+id),rec);await b.commit();
+  if(m)copies=[m,...(copies||[])];S[kind][id]=rec;render();toast(`${nm} restored.`);
+ }catch(e){fbErr(e)}
+}
+
 /* ---- backup and restore ---- */
 async function backup(){
  const stamp=new Date(),X=D();
@@ -1219,13 +1327,13 @@ async function connectFB(){
  let unsub=[];
  auth.onAuthStateChanged(u=>{
   unsub.forEach(f=>{try{f()}catch(e){}});unsub=[];
-  me=u;S={patients:{},actions:{},targets:null};members=null;lastSync=null;readOnly=false;offline=false;
+  me=u;S={patients:{},actions:{},targets:null};members=null;lastSync=null;readOnly=false;offline=false;srv={};copies=null;copiesErr='';copyOpen=null;autoTried='';
   if(!u){isAdm=false;mode='signin';render();return}
   isAdm=ADMINS.includes(String(u.email||'').toLowerCase());
   mode='connecting';render();
   const seen={},opt={includeMetadataChanges:true};
   const deny=e=>{if(e&&e.code==='permission-denied'){mode='denied'}else{mode='device';toast('The shared register stopped responding. New entries are saved on this device.')}render()};
-  const sub=(col,key)=>unsub.push(db.collection(col).onSnapshot(opt,sn=>{const o={};sn.docs.forEach(x=>{o[x.id]={...plain(x.data()||{}),id:x.id}});S[key]=o;seen[key]=1;offline=!!(sn.metadata&&sn.metadata.fromCache);if(!offline)lastSync=new Date();if(mode==='connecting'&&seen.patients&&seen.actions)mode='shared';if(mode!=='shared')return;if(view!=='form')render();else{renderBand();remoteCheck()}},deny));
+  const sub=(col,key)=>unsub.push(db.collection(col).onSnapshot(opt,sn=>{const o={};sn.docs.forEach(x=>{o[x.id]={...plain(x.data()||{}),id:x.id}});S[key]=o;seen[key]=1;offline=!!(sn.metadata&&sn.metadata.fromCache);if(!offline){lastSync=new Date();srv[key]=1}if(mode==='connecting'&&seen.patients&&seen.actions)mode='shared';if(mode==='shared')setTimeout(autoCopy,0);if(mode!=='shared')return;if(view!=='form')render();else{renderBand();remoteCheck()}},deny));
   sub('patients','patients');sub('actions','actions');
   unsub.push(db.doc('config/targets').onSnapshot(sn=>{S.targets=sn.exists?plain(sn.data()):null;if(mode!=='shared')return;if(view!=='form')render();if(view==='tgt'&&!document.activeElement?.id?.startsWith('tg-'))renderTgtForm()},()=>{}));
   unsub.push(db.doc('config/members').onSnapshot(sn=>{const d=sn.exists?sn.data():null;members=d&&Array.isArray(d.emails)?d.emails:[];if(mode==='shared'&&view==='tgt')renderMembers()},()=>{}));
