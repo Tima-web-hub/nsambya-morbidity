@@ -605,8 +605,17 @@ function renderBand(){
  const oa=acts().filter(x=>x.status!=='Closed').length;
  $('#cAct').textContent=oa?`(${oa})`:'';
 }
+async function delSamples(){
+ const sp=pts().filter(p=>p.sample),sa=acts().filter(a=>a.sample);
+ if(!await ask(`Delete the ${sp.length} sample patients${sa.length?' and '+sa.length+' sample actions':''}? Real entries are not touched.`,'Delete samples'))return;
+ for(const p of sp)await del('patients',p.id);
+ for(const a of sa)await del('actions',a.id);
+ toast('Sample entries deleted.');
+}
 function renderNotice(){
  const n=$('#notice');
+ const sp=pts().filter(p=>p.sample).length,sa=acts().filter(a=>a.sample).length;
+ if(sp||sa){n.hidden=false;n.innerHTML=`<div class="wrap"><span><b>Worked example:</b> ${sp} sample ${sp===1?'patient':'patients'}${sa?' and '+sa+' sample '+(sa===1?'action':'actions'):''} are shown to demonstrate the register. They are not real cases. Delete them before recording real patients.</span><button class="btn sm" id="delSmp" type="button">Delete sample entries</button></div>`;$('#delSmp').onclick=delSamples;return}
  const loc=mode==='shared'&&!readOnly?Object.keys(L.patients).length+Object.keys(L.actions).length:0;
  if(loc){n.hidden=false;n.innerHTML=`<div class="wrap"><span>${loc} ${loc===1?'entry is':'entries are'} saved on this device only.</span><button class="btn sm pri" id="move" type="button">Move to the shared register</button></div>`;$('#move').onclick=moveLocal;return}
  const np=pts().length+acts().length,days=L.lastBackup?Math.floor((today-new Date(L.lastBackup))/864e5):null;
@@ -634,7 +643,7 @@ function renderReg(){
  $$('#regF .fp').forEach(b=>b.onclick=()=>{srcF=b.dataset.f;renderReg()});
  const ch=(t,c)=>`<span class="chip ${c||''}">${esc(t)}</span>`;
  const ic=(o,f)=>`<td class="num r">${ch(f(o.v),o.ok===false?'bad':o.ok?'ok':'')}</td>`;
- $('#regT').innerHTML=rows.length?`<div class="scroll"><table class="stack"><thead><tr>${RH.map((h,i)=>`<th${i>2&&i<6?' class="r"':''}>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(({p,r,cells})=>`<tr class="row" data-id="${esc(p.id)}"><td class="rk">${cells[0]}</td><td><button type="button" class="linkb">${esc(p.ip)}</button><br><small class="num" style="color:var(--mut)">${esc(p.caseNo)}</small></td><td>${esc(cells[2])}</td>${ic(r.a2c,fm)}${ic(r.a2w,fh)}${ic(r.w2f,fh)}<td>${ch(cells[6],{S:'ok',D:'bad'}[cells[6]])}</td><td><span class="cc">${(p.comps||[]).length?ch(cells[7],topCD(p)>=2?'bad':'amb'):'<span class="dim">None</span>'}${p.rtt?ch('Return to theatre','bad'):''}</span></td><td>${cells[8]==='n/a'?'<span class="dim">Not needed</span>':ch(cells[8],cells[8]==='N'?'bad':'ok')}</td><td>${cells[9]==='Not needed'?'<span class="dim">Not needed</span>':ch(cells[9],cells[9]==='N'?'amb':'ok')}</td></tr>`).join('')}</tbody></table></div><p class="note" style="margin:12px 0 0">Green met its target, red missed it, grey has no target or no time recorded (ND = not documented). Diagnosis: S same, R refined, D different. For consults, the clerking column runs from the consult request to the surgical review.</p>`:all.length?'<div class="empty">None in this group this week.</div>':`<div class="empty">No patients discharged in this week yet. Add each patient discharged between ${esc(fmtD(pYMD(WK)))} and ${esc(fmtD(addD(pYMD(WK),6)))}.</div>`;
+ $('#regT').innerHTML=rows.length?`<div class="scroll"><table class="stack"><thead><tr>${RH.map((h,i)=>`<th${i>2&&i<6?' class="r"':''}>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(({p,r,cells})=>`<tr class="row" data-id="${esc(p.id)}"><td class="rk">${cells[0]}</td><td><button type="button" class="linkb">${esc(p.ip)}</button>${p.sample?' <span class="chip amb">Sample</span>':''}<br><small class="num" style="color:var(--mut)">${esc(p.caseNo)}</small></td><td>${esc(cells[2])}</td>${ic(r.a2c,fm)}${ic(r.a2w,fh)}${ic(r.w2f,fh)}<td>${ch(cells[6],{S:'ok',D:'bad'}[cells[6]])}</td><td><span class="cc">${(p.comps||[]).length?ch(cells[7],topCD(p)>=2?'bad':'amb'):'<span class="dim">None</span>'}${p.rtt?ch('Return to theatre','bad'):''}</span></td><td>${cells[8]==='n/a'?'<span class="dim">Not needed</span>':ch(cells[8],cells[8]==='N'?'bad':'ok')}</td><td>${cells[9]==='Not needed'?'<span class="dim">Not needed</span>':ch(cells[9],cells[9]==='N'?'amb':'ok')}</td></tr>`).join('')}</tbody></table></div><p class="note" style="margin:12px 0 0">Green met its target, red missed it, grey has no target or no time recorded (ND = not documented). Diagnosis: S same, R refined, D different. For consults, the clerking column runs from the consult request to the surgical review.</p>`:all.length?'<div class="empty">None in this group this week.</div>':`<div class="empty">No patients discharged in this week yet. Add each patient discharged between ${esc(fmtD(pYMD(WK)))} and ${esc(fmtD(addD(pYMD(WK),6)))}.</div>`;
  $$('#regT tr.row').forEach(tr=>{tr.querySelectorAll('td').forEach((td,i)=>{td.dataset.l=RH[i]});tr.onclick=()=>openForm(D().patients[tr.dataset.id])});
  const w=weekP(WK).filter(p=>!p.t?.dis);
  $('#ward').innerHTML=w.length?`<div class="card"><div class="ch"><h2>Still on the ward or under review (${w.length})</h2></div><p class="note">Admitted, transferred in or referred this week and not yet discharged or signed off. They join the register in that week.</p><div class="tool" style="margin:0">${w.map(p=>`<button type="button" class="btn sm" data-id="${esc(p.id)}">${esc(p.ip)} · ${esc(p.caseNo)}</button>`).join('')}</div></div>`:'';
@@ -764,7 +773,7 @@ function openForm(p){
  editing=d;
  const wl=(key,base)=>[...new Set([...base,...pts().map(x=>wn(x[key])).filter(Boolean)])].sort((a,b)=>a.localeCompare(b)).map(w=>`<option value="${esc(w)}">`).join('');
  view='form';$$('.view').forEach(s=>{s.hidden=s.id!=='v-form'});$$('.tab').forEach(t=>t.setAttribute('aria-selected',String(t.dataset.v==='form')));
- $('#pf').innerHTML=`<div class="fhead"><h2>${d.caseNo?'Case '+esc(d.caseNo):'New patient'}</h2><span class="note" style="margin:0">Hospital inpatient number only. No names.</span></div>
+ $('#pf').innerHTML=`<div class="fhead"><h2>${d.caseNo?'Case '+esc(d.caseNo):'New patient'}${d.sample?' <span class="chip amb">Sample</span>':''}</h2><span class="note" style="margin:0">Hospital inpatient number only. No names.</span></div>
  <div class="need noprint" id="need"></div>
  <fieldset class="card"><legend>1. Case identification</legend><div class="grid">
   ${fld('f-ip','Hospital inpatient number',d.ip,'text','autocomplete="off" required')}
