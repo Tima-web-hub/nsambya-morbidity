@@ -1,5 +1,6 @@
 rules_version = '2';
 // Weekly surgical morbidity register: only approved Google accounts can read or write.
+// Members add and edit entries. Only the admin can delete them.
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() {
@@ -15,8 +16,14 @@ service cloud.firestore {
         && email() in get(/databases/$(database)/documents/config/members).data.emails);
     }
 
-    match /patients/{id}  { allow read, write: if isMember(); }
-    match /actions/{id}   { allow read, write: if isMember(); }
+    match /patients/{id} {
+      allow read, create, update: if isMember();
+      allow delete: if isAdmin();
+    }
+    match /actions/{id} {
+      allow read, create, update: if isMember();
+      allow delete: if isAdmin();
+    }
     match /config/targets { allow read: if isMember(); allow write: if isAdmin(); }
     match /config/members { allow read: if isMember(); allow write: if isAdmin(); }
   }

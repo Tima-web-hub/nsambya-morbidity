@@ -468,7 +468,10 @@ async function put(kind,o,quiet){
  }
  L[kind][o.id]=o;saveL();if(!quiet)render();return false;
 }
+/* On the website only the admin deletes shared entries; firestore.rules enforces the same. */
+const canDel=()=>!(USE_FB&&mode==='shared')||isAdm;
 async function del(kind,id){
+ if(!canDel()){toast('Only the register admin can delete entries.');return false}
  if(L[kind][id]){delete L[kind][id];saveL()}
  if(mode==='shared'&&!readOnly&&USE_FB){DB.doc(kind+'/'+id).delete().catch(fbErr);delete S[kind][id];render();return}
  if(mode==='shared'&&!readOnly){try{await DB.doc(kind+'/'+id).delete();delete S[kind][id]}catch(e){toast('Could not delete from the shared register.')}}
@@ -621,7 +624,7 @@ async function delSamples(){
 function renderNotice(){
  const n=$('#notice');
  const sp=pts().filter(p=>p.sample).length,sa=acts().filter(a=>a.sample).length;
- if(sp||sa){n.hidden=false;n.innerHTML=`<div class="wrap"><span><b>Worked example:</b> ${sp} sample ${sp===1?'patient':'patients'}${sa?' and '+sa+' sample '+(sa===1?'action':'actions'):''} are shown to demonstrate the register. They are not real cases. Delete them before recording real patients.</span><button class="btn sm" id="delSmp" type="button">Delete sample entries</button></div>`;$('#delSmp').onclick=delSamples;return}
+ if((sp||sa)&&canDel()){n.hidden=false;n.innerHTML=`<div class="wrap"><span><b>Worked example:</b> ${sp} sample ${sp===1?'patient':'patients'}${sa?' and '+sa+' sample '+(sa===1?'action':'actions'):''} are shown to demonstrate the register. They are not real cases. Delete them before recording real patients.</span><button class="btn sm" id="delSmp" type="button">Delete sample entries</button></div>`;$('#delSmp').onclick=delSamples;return}
  const loc=mode==='shared'&&!readOnly?Object.keys(L.patients).length+Object.keys(L.actions).length:0;
  if(loc){n.hidden=false;n.innerHTML=`<div class="wrap"><span>${loc} ${loc===1?'entry is':'entries are'} saved on this device only.</span><button class="btn sm pri" id="move" type="button">Move to the shared register</button></div>`;$('#move').onclick=moveLocal;return}
  const np=pts().length+acts().length,days=L.lastBackup?Math.floor((today-new Date(L.lastBackup))/864e5):null;
@@ -700,7 +703,7 @@ function renderAct(){
  const t=ymd(today),A=acts().sort((x,y)=>(x.status==='Closed')-(y.status==='Closed')||String(x.due||'9').localeCompare(String(y.due||'9')));
  $('#caseList').innerHTML=weekP(WK).map(p=>`<option value="${esc(p.caseNo)}">${esc(p.ip)}</option>`).join('');
  const H=['Case','Action agreed','Owner','Due','Status',''];
- $('#actT').innerHTML=A.length?`<div class="scroll"><table class="stack"><thead><tr>${H.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${A.map(a=>{const od=a.status!=='Closed'&&a.due&&a.due<t;return `<tr><td data-l="Case" class="num">${esc(a.caseNo||'–')}</td><td data-l="Action">${esc(a.text)}</td><td data-l="Owner">${esc(a.owner||'–')}</td><td data-l="Due" class="num ${od?'bad':''}">${a.due?esc(fmtD(pYMD(a.due))):'–'}${od?' · overdue':''}</td><td data-l="Status"><select data-id="${esc(a.id)}" aria-label="Status">${opt(['Open','In progress','Closed'],a.status||'Open')}</select></td><td><button type="button" class="btn sm warn" data-del="${esc(a.id)}">Delete</button></td></tr>`}).join('')}</tbody></table></div>`:'<div class="empty">No actions yet. Add each action agreed at the Friday meeting.</div>';
+ $('#actT').innerHTML=A.length?`<div class="scroll"><table class="stack"><thead><tr>${H.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${A.map(a=>{const od=a.status!=='Closed'&&a.due&&a.due<t;return `<tr><td data-l="Case" class="num">${esc(a.caseNo||'–')}</td><td data-l="Action">${esc(a.text)}</td><td data-l="Owner">${esc(a.owner||'–')}</td><td data-l="Due" class="num ${od?'bad':''}">${a.due?esc(fmtD(pYMD(a.due))):'–'}${od?' · overdue':''}</td><td data-l="Status"><select data-id="${esc(a.id)}" aria-label="Status">${opt(['Open','In progress','Closed'],a.status||'Open')}</select></td><td>${canDel()?`<button type="button" class="btn sm warn" data-del="${esc(a.id)}">Delete</button>`:''}</td></tr>`}).join('')}</tbody></table></div>`:'<div class="empty">No actions yet. Add each action agreed at the Friday meeting.</div>';
  $$('#actT select').forEach(s=>s.onchange=()=>{const a={...D().actions[s.dataset.id]};a.status=s.value;a.closedAt=s.value==='Closed'?(a.closedAt||ymd(new Date())):'';a.updated=new Date().toISOString();put('actions',a)});
  $$('#actT [data-del]').forEach(b=>b.onclick=async()=>{const a=D().actions[b.dataset.del];if(await ask('Delete this action?','Delete')){await del('actions',a.id);toast('Action deleted','Undo',()=>put('actions',a))}});
 }
@@ -740,7 +743,7 @@ function renderGate(){
 function renderMembers(){
  const c=$('#memCard');c.hidden=!(USE_FB&&mode==='shared');if(c.hidden)return;
  const list=(members||[]).slice().sort();
- $('#mem').innerHTML=`<p class="note">${isAdm?'Only these Google accounts, and the admins, can open the register. Add each colleague\'s Gmail address.':'People who can open this register. The admin manages this list.'}</p>${list.length?`<ul class="mem">${list.map(e=>`<li><span>${esc(e)}</span>${isAdm?`<button type="button" class="btn sm warn" data-rm="${esc(e)}">Remove</button>`:''}</li>`).join('')}</ul>`:'<div class="empty">No members yet. Admins can always open the register.</div>'}<p class="note" style="margin:10px 0 0">Admin: ${esc(ADMINS.join(', ')||'none set')}</p>${isAdm?`<form id="memF" class="tool" style="margin:14px 0 0" novalidate><input id="memE" type="email" inputmode="email" autocomplete="off" placeholder="colleague@gmail.com" aria-label="Gmail address to add" style="flex:1 1 16em;max-width:24em"><button class="btn pri" type="submit">Add member</button></form>`:''}`;
+ $('#mem').innerHTML=`<p class="note">${isAdm?'Only these Google accounts, and the admins, can open the register. Members can add and edit entries; only the admin can delete them. Add each colleague\'s Gmail address.':'People who can open this register. Members can add and edit entries. Only the admin can delete entries or change this list.'}</p>${list.length?`<ul class="mem">${list.map(e=>`<li><span>${esc(e)}</span>${isAdm?`<button type="button" class="btn sm warn" data-rm="${esc(e)}">Remove</button>`:''}</li>`).join('')}</ul>`:'<div class="empty">No members yet. Admins can always open the register.</div>'}<p class="note" style="margin:10px 0 0">Admin: ${esc(ADMINS.join(', ')||'none set')}</p>${isAdm?`<form id="memF" class="tool" style="margin:14px 0 0" novalidate><input id="memE" type="email" inputmode="email" autocomplete="off" placeholder="colleague@gmail.com" aria-label="Gmail address to add" style="flex:1 1 16em;max-width:24em"><button class="btn pri" type="submit">Add member</button></form>`:''}`;
  if(!isAdm)return;
  $('#memF').onsubmit=e=>{e.preventDefault();const v=gv('memE').toLowerCase();if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)){toast('Enter a full email address.');return}if((members||[]).includes(v)||ADMINS.includes(v)){toast('That email can already open the register.');return}saveMembers([...(members||[]),v]);toast(`Added ${v}.`)};
  $$('#mem [data-rm]').forEach(b=>b.onclick=async()=>{const v=b.dataset.rm;if(await ask(`Remove ${v}? They will no longer be able to open the register.`,'Remove')){saveMembers((members||[]).filter(x=>x!==v));toast(`Removed ${v}.`,'Undo',()=>saveMembers([...(members||[]),v]))}});
@@ -857,7 +860,7 @@ function openForm(p){
   ${txa('a-learn','Key learning points',d.an.learn)}
   ${txa('a-act','Actions agreed (also add them to the action log)',d.an.act)}
  </div><label class="one" style="margin-top:12px"><input type="checkbox" id="f-done"${d.done?' checked':''}>Case form complete and ready for Friday</label></fieldset>
- <div class="fbar"><button class="btn pri" type="submit">Done</button><button class="btn" type="button" id="saveNew">Done, add another</button>${IN_CLAUDE?'':'<button class="btn" type="button" id="prForm">Print this case</button>'}<button class="btn" type="button" id="cancel">Close</button><span class="asv" id="asv" role="status" aria-live="polite"></span><span class="sp"></span><button class="btn warn" type="button" id="delPt"${d.id?'':' hidden'}>Delete</button></div>`;
+ <div class="fbar"><button class="btn pri" type="submit">Done</button><button class="btn" type="button" id="saveNew">Done, add another</button>${IN_CLAUDE?'':'<button class="btn" type="button" id="prForm">Print this case</button>'}<button class="btn" type="button" id="cancel">Close</button><span class="asv" id="asv" role="status" aria-live="polite"></span><span class="sp"></span><button class="btn warn" type="button" id="delPt"${d.id&&canDel()?'':' hidden'}>Delete</button></div>`;
  $('#addComp').onclick=()=>{$('#comps').insertAdjacentHTML('beforeend',compH());live();$('#comps .comp:last-child .c-n').focus()};
  $('#cancel').onclick=async()=>{await autoSave();clearDraft();go('reg')};
  $('#saveNew').onclick=()=>savePt(true);
@@ -936,7 +939,7 @@ async function asWrite(snap){
  if(snap.wait){asIdle();return}
  if(snap.same){if(editing&&editing.id&&$('#asv')?.dataset.s!=='busy'&&$('#asv')?.dataset.s!=='off')setAS('ok','All changes saved');return}
  const p=snap.p;clearDraft();
- if(snap.isNew){const h=$('#pf .fhead h2');if(h)h.firstChild.textContent='Case '+p.caseNo;const db=$('#delPt');if(db)db.hidden=false}
+ if(snap.isNew){const h=$('#pf .fhead h2');if(h)h.firstChild.textContent='Case '+p.caseNo;const db=$('#delPt');if(db)db.hidden=!canDel()}
  if(USE_FB&&mode==='shared'&&!readOnly){
   const ref=DB.doc('patients/'+p.id);let w;
   if(snap.isNew)w=ref.set(plain(p));

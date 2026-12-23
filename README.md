@@ -15,7 +15,7 @@ Morbidity only, no mortality audit. Record hospital inpatient numbers only, neve
 
 - Firebase project `nsambya-morbidity`: Firestore database in africa-south1 (Johannesburg),
   Google sign-in enabled, access rule from `firestore.rules` published.
-- Admin (manages the member list and targets): sagaljosmar@gmail.com.
+- Admin (manages the member list and targets, and is the only one who can delete entries): sagaljosmar@gmail.com.
 - Website: GitHub Pages from the `main` branch, root folder:
   https://tima-web-hub.github.io/nsambya-morbidity/
 - `tima-web-hub.github.io` is an authorized sign-in domain in Firebase Authentication → Settings.
