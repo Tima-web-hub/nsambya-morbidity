@@ -226,6 +226,12 @@ details.key dd{margin:0}
  #report .sig{margin-top:10mm;display:flex;gap:20mm}
  #report .sig div{flex:1;border-top:.5pt solid #000;padding-top:2mm}
 }
+.asv{align-self:center;font-size:14px;color:var(--mut);min-height:20px}
+.asv[data-s=ok]{color:var(--ok);font-weight:600}.asv[data-s=ok]::before{content:"\2713  "}
+.asv[data-s=off]{color:var(--amb);font-weight:600}
+.asv[data-s=err]{color:var(--red);font-weight:700}
+.rnote{border-color:var(--amb);display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}
+.rnote[hidden]{display:none}
 </style>
 </head>
 <body>
@@ -747,6 +753,7 @@ function render(){
 }
 const navY=()=>{const t=$('.top');return t?t.offsetTop+t.offsetHeight:0};
 function go(v){
+ if(view==='form'&&v!=='form'&&asT)autoSave();
  view=v;
  $$('.view').forEach(s=>{s.hidden=s.id!=='v-'+v});
  $$('.tab').forEach(t=>t.setAttribute('aria-selected',String(t.dataset.v===v)));
@@ -773,8 +780,9 @@ function openForm(p){
  editing=d;
  const wl=(key,base)=>[...new Set([...base,...pts().map(x=>wn(x[key])).filter(Boolean)])].sort((a,b)=>a.localeCompare(b)).map(w=>`<option value="${esc(w)}">`).join('');
  view='form';$$('.view').forEach(s=>{s.hidden=s.id!=='v-form'});$$('.tab').forEach(t=>t.setAttribute('aria-selected',String(t.dataset.v==='form')));
- $('#pf').innerHTML=`<div class="fhead"><h2>${d.caseNo?'Case '+esc(d.caseNo):'New patient'}${d.sample?' <span class="chip amb">Sample</span>':''}</h2><span class="note" style="margin:0">Hospital inpatient number only. No names.</span></div>
+ $('#pf').innerHTML=`<div class="fhead"><h2>${d.caseNo?'Case '+esc(d.caseNo):'New patient'}${d.sample?' <span class="chip amb">Sample</span>':''}</h2><span class="note" style="margin:0">Hospital inpatient number only. No names. Changes save automatically.</span><span class="note" id="who" style="margin:0;flex-basis:100%"></span></div>
  <div class="need noprint" id="need"></div>
+ <div class="need rnote noprint" id="rnote" hidden></div>
  <fieldset class="card"><legend>1. Case identification</legend><div class="grid">
   ${fld('f-ip','Hospital inpatient number',d.ip,'text','autocomplete="off" required')}
   ${fld('f-age','Age (years)',d.age,'number','min="0" max="120" inputmode="numeric"')}
@@ -849,13 +857,13 @@ function openForm(p){
   ${txa('a-learn','Key learning points',d.an.learn)}
   ${txa('a-act','Actions agreed (also add them to the action log)',d.an.act)}
  </div><label class="one" style="margin-top:12px"><input type="checkbox" id="f-done"${d.done?' checked':''}>Case form complete and ready for Friday</label></fieldset>
- <div class="fbar"><button class="btn pri" type="submit">Save</button><button class="btn" type="button" id="saveNew">Save and add another</button>${IN_CLAUDE?'':'<button class="btn" type="button" id="prForm">Print this case</button>'}<button class="btn" type="button" id="cancel">Cancel</button><span class="sp"></span>${p&&p.id?'<button class="btn warn" type="button" id="delPt">Delete</button>':''}</div>`;
+ <div class="fbar"><button class="btn pri" type="submit">Done</button><button class="btn" type="button" id="saveNew">Done, add another</button>${IN_CLAUDE?'':'<button class="btn" type="button" id="prForm">Print this case</button>'}<button class="btn" type="button" id="cancel">Close</button><span class="asv" id="asv" role="status" aria-live="polite"></span><span class="sp"></span><button class="btn warn" type="button" id="delPt"${d.id?'':' hidden'}>Delete</button></div>`;
  $('#addComp').onclick=()=>{$('#comps').insertAdjacentHTML('beforeend',compH());live();$('#comps .comp:last-child .c-n').focus()};
- $('#cancel').onclick=()=>{clearDraft();go('reg')};
+ $('#cancel').onclick=async()=>{await autoSave();clearDraft();go('reg')};
  $('#saveNew').onclick=()=>savePt(true);
  if($('#prForm'))$('#prForm').onclick=()=>{$$('#pf details').forEach(x=>x.open=true);printAs('p-form')};
- if($('#delPt'))$('#delPt').onclick=async()=>{if(await ask(`Delete case ${d.caseNo} (${d.ip})? This removes it from the register.`,'Delete')){const old=D().patients[d.id];await del('patients',d.id);clearDraft();go('reg');toast('Patient deleted','Undo',()=>put('patients',old))}};
- live();window.scrollTo(0,navY());
+ $('#delPt').onclick=async()=>{clearTimeout(asT);asT=null;const e=editing;if(!e||!e.id)return;if(await ask(`Delete case ${e.caseNo} (${gv('f-ip')||e.ip})? This removes it from the register.`,'Delete')){clearTimeout(asT);asT=null;await asChain;const old=D().patients[e.id];await del('patients',e.id);clearDraft();base=null;editing=null;go('reg');if(old)toast('Patient deleted','Undo',()=>put('patients',old))}};
+ live();base=d.id?clone(normPt(readForm())):null;clearTimeout(asT);asT=null;seenRemote='';asIdle();window.scrollTo(0,navY());
 }
 function readForm(){
  const p={...editing,ip:gv('f-ip'),age:gv('f-age'),sex:rv('sex'),firm:gv('f-firm'),ward:gv('f-ward'),adm:rv('adm'),tri:rv('tri'),asa:rv('asa'),com:gv('f-com'),rep:gv('f-rep'),pres:gv('f-pres'),t:{},by:{}};
@@ -876,6 +884,85 @@ function readForm(){
  return p;
 }
 let dT;
+/* ---- automatic saving: every change is written to the register about a second after typing stops ---- */
+let base=null,asT=null,asChain=Promise.resolve(),seenRemote='',asSeq=0;
+const AS_SKIP=new Set(['id','caseNo','created','createdBy','updated','updatedBy']);
+const myEmail=()=>me&&me.email?String(me.email).toLowerCase():'';
+const clone=o=>JSON.parse(JSON.stringify(o));
+const cleanV=v=>v===undefined||v===null?'':clone(v);
+const getPath=(o,path)=>path.split('.').reduce((v,k)=>v==null?v:v[k],o);
+const whenT=iso=>{const d=new Date(iso);return isNaN(d)?'':d.toLocaleString([],{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})};
+function normPt(p){p.from=wn(p.from);p.sw=wn(p.sw);p.refTo=wn(p.refTo);return p}
+function diffPt(a,b){
+ const out=[];a=a||{};
+ for(const k of new Set([...Object.keys(a),...Object.keys(b)])){
+  if(AS_SKIP.has(k))continue;
+  const x=a[k],y=b[k];
+  if(['t','by','an'].includes(k)&&y&&typeof y==='object'&&!Array.isArray(y)){
+   for(const s of new Set([...Object.keys(x||{}),...Object.keys(y)]))if(JSON.stringify((x||{})[s]??'')!==JSON.stringify(y[s]??''))out.push(k+'.'+s);
+  }else if(JSON.stringify(x??'')!==JSON.stringify(y??''))out.push(k);
+ }
+ return out;
+}
+function setAS(s,txt){const e=$('#asv');if(e){e.dataset.s=s;e.textContent=txt}}
+function whoLine(){const w=$('#who');if(!w)return;const e=editing||{};w.textContent=e.id?`${e.createdBy?'Started by '+e.createdBy+'. ':''}Last saved ${whenT(e.updated||e.created)}${e.updatedBy?' by '+e.updatedBy:''}.`:''}
+function asIdle(){const e=editing||{};if(!e.id&&!gv('f-ip'))setAS('wait','Saving starts once the inpatient number is entered');else if(e.id)setAS('ok','All changes saved');whoLine()}
+function schedAS(){if(!$('#asv'))return;clearTimeout(asT);asT=setTimeout(()=>autoSave(),1200)}
+function asSnap(){
+ if(view!=='form'||!editing||!$('#asv'))return null;
+ const p=normPt(readForm());
+ if(!p.ip)return {wait:true};
+ const st=new Date().toISOString(),who=myEmail();
+ let isNew=false;
+ if(!editing.id){
+  isNew=true;editing.id='p'+Date.now().toString(36)+Math.random().toString(36).slice(2,7);editing.caseNo=nextCaseNo(p);editing.created=st;if(who)editing.createdBy=who;
+  Object.assign(p,{id:editing.id,caseNo:editing.caseNo,created:st});if(who)p.createdBy=who;
+ }
+ const ch=isNew?null:diffPt(base,p);
+ if(!isNew&&!ch.length)return {same:true};
+ p.updated=st;editing.updated=st;if(who){p.updatedBy=who;editing.updatedBy=who}
+ base=clone(p);
+ return {p,ch,isNew,seq:++asSeq};
+}
+function autoSave(){
+ clearTimeout(asT);asT=null;
+ const snap=asSnap();
+ asChain=asChain.then(()=>asWrite(snap),()=>asWrite(snap));
+ return asChain;
+}
+async function asWrite(snap){
+ if(!snap)return;
+ const mine=()=>editing&&snap.p&&editing.id===snap.p.id&&snap.seq===asSeq;
+ if(snap.wait){asIdle();return}
+ if(snap.same){if(editing&&editing.id&&$('#asv')?.dataset.s!=='busy'&&$('#asv')?.dataset.s!=='off')setAS('ok','All changes saved');return}
+ const p=snap.p;clearDraft();
+ if(snap.isNew){const h=$('#pf .fhead h2');if(h)h.firstChild.textContent='Case '+p.caseNo;const db=$('#delPt');if(db)db.hidden=false}
+ if(USE_FB&&mode==='shared'&&!readOnly){
+  const ref=DB.doc('patients/'+p.id);let w;
+  if(snap.isNew)w=ref.set(plain(p));
+  else{const f={};snap.ch.forEach(k=>{f[k]=cleanV(getPath(p,k))});f.updated=p.updated;if(p.updatedBy)f.updatedBy=p.updatedBy;
+   w=ref.update(f).catch(e=>{if(e&&e.code==='not-found')return ref.set(plain(p));throw e})}
+  if(offline)setAS('off','Saved on this device. It will upload when the network returns');else setAS('busy','Saving…');
+  whoLine();
+  try{await w;if(mine())setAS('ok','All changes saved')}
+  catch(e){if(mine())setAS('err',e&&e.code==='permission-denied'?'Not saved: your account cannot change the register':'Not saved: check the network');fbErr(e)}
+  return;
+ }
+ const ok=await put('patients',clone(p),true);
+ if(mine())setAS(ok||mode!=='shared'?'ok':'err',mode==='shared'&&!ok?'Saved on this device only':mode==='shared'?'All changes saved':'Saved on this device');
+ whoLine();
+}
+function remoteCheck(){
+ if(view!=='form'||!editing||!editing.id||!$('#rnote'))return;
+ const r=S.patients[editing.id],n=$('#rnote');
+ if(!r){if(base&&base.id===editing.id&&seenRemote!=='gone'+editing.id&&!asT){seenRemote='gone'+editing.id;n.hidden=false;n.innerHTML='<span><b>Someone else deleted this case.</b> Your entries are still on screen. Press Done to keep the case in the register.</span>'}return}
+ if(r.updatedBy&&r.updatedBy!==myEmail()&&String(r.updated||'')>String(editing.updated||'')&&r.updated!==seenRemote){
+  seenRemote=r.updated;n.hidden=false;
+  n.innerHTML=`<span><b>${esc(r.updatedBy)}</b> saved changes to this case at ${esc(whenT(r.updated))}. Your own entries are kept.</span><button class="btn sm" type="button" id="rLoad">Show their changes</button>`;
+  const show=async()=>{await autoSave();const y=window.scrollY;const x=S.patients[editing.id];if(x){openForm(x);window.scrollTo(0,y)}};
+  $('#rLoad').onclick=show;toast(`${r.updatedBy} just saved changes to this case.`,'Show',show);
+ }
+}
 function live(){
  if(view!=='form'||!$('#strip'))return;
  const p=readForm(),T=tg(),r=calc(p,T),em=p.adm!=='Elective',sc=srcOf(p),cons=sc==='Consult';
@@ -902,6 +989,7 @@ function live(){
  const nf=needs(p,r);
  $('#need').innerHTML=nf?`<b class="warnc">Case form needed.</b> This patient had a complication, a missed target, a changed diagnosis or a readmission. Complete sections 4 to 7 for Friday.`:'<b class="good">Register entry only.</b> No complication or delay so far; sections 4 to 7 are optional.';
  clearTimeout(dT);dT=setTimeout(()=>{try{localStorage.setItem(LS+'-draft',JSON.stringify(readForm()))}catch(e){}},400);
+ schedAS();
 }
 function clearDraft(){clearTimeout(dT);try{localStorage.removeItem(LS+'-draft')}catch(e){}}
 function nextCaseNo(p){
@@ -910,17 +998,13 @@ function nextCaseNo(p){
  return pre+pad(Math.max(0,...nums)+1);
 }
 async function savePt(again){
- const p=readForm(),T=tg();
+ const p=normPt(readForm()),T=tg();
  if(!p.ip){toast('Enter the hospital inpatient number.');$('#f-ip').focus();return}
- if(p.src!=='Direct admission'&&!wn(p.from)){toast('Enter the ward the patient came from.');$('#f-from').focus();return}
- if(isOut(p)&&!wn(p.refTo)){toast('Enter where the patient was referred or transferred to.');$('#f-refto').focus();return}
- p.from=wn(p.from);p.sw=wn(p.sw);p.refTo=wn(p.refTo);
- if(calc(p,T).neg&&!await ask('A later time is before an earlier one. Save anyway?','Save anyway'))return;
- if(!p.id)p.id='p'+Date.now().toString(36)+Math.random().toString(36).slice(2,7);
- if(!p.caseNo)p.caseNo=nextCaseNo(p);
- const st=new Date().toISOString();p.updated=st;p.created=p.created||st;
- await put('patients',p);clearDraft();
- toast(`Saved case ${p.caseNo}.`);
+ if(p.src!=='Direct admission'&&!p.from){toast('Enter the ward the patient came from.');$('#f-from').focus();return}
+ if(isOut(p)&&!p.refTo){toast('Enter where the patient was referred or transferred to.');$('#f-refto').focus();return}
+ if(calc(p,T).neg&&!await ask('A later time is before an earlier one. Check the times. Finish anyway?','Finish anyway'))return;
+ await autoSave();clearDraft();
+ toast(`Saved case ${editing.caseNo}.`);
  if(again)openForm(null);else{WK=wkOf(p)||WK;go('reg')}
 }
 
@@ -1084,6 +1168,8 @@ try{document.fonts&&document.fonts.ready.then(()=>{if(view==='ind')drawShot()})}
 $('#dlSum').onclick=()=>download(`morbidity-indicators-${WK}.csv`,csv(indRows(WK)));
 $('#pf').addEventListener('input',live);
 $('#pf').addEventListener('change',live);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&asT)autoSave()});
+window.addEventListener('pagehide',()=>{if(asT)autoSave()});
 $('#pf').addEventListener('click',e=>{const n=e.target.closest('[data-now]');if(n){$('#t-'+n.dataset.now).value=nowDT();live()}const rm=e.target.closest('.rm');if(rm){rm.closest('.comp').remove();live()}});
 $('#pf').addEventListener('submit',e=>{e.preventDefault();savePt(false)});
 $('#pf').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.tagName==='INPUT')e.preventDefault()});
@@ -1136,7 +1222,7 @@ async function connectFB(){
   mode='connecting';render();
   const seen={},opt={includeMetadataChanges:true};
   const deny=e=>{if(e&&e.code==='permission-denied'){mode='denied'}else{mode='device';toast('The shared register stopped responding. New entries are saved on this device.')}render()};
-  const sub=(col,key)=>unsub.push(db.collection(col).onSnapshot(opt,sn=>{const o={};sn.docs.forEach(x=>{o[x.id]={...plain(x.data()||{}),id:x.id}});S[key]=o;seen[key]=1;offline=!!(sn.metadata&&sn.metadata.fromCache);if(!offline)lastSync=new Date();if(mode==='connecting'&&seen.patients&&seen.actions)mode='shared';if(mode!=='shared')return;if(view!=='form')render();else renderBand()},deny));
+  const sub=(col,key)=>unsub.push(db.collection(col).onSnapshot(opt,sn=>{const o={};sn.docs.forEach(x=>{o[x.id]={...plain(x.data()||{}),id:x.id}});S[key]=o;seen[key]=1;offline=!!(sn.metadata&&sn.metadata.fromCache);if(!offline)lastSync=new Date();if(mode==='connecting'&&seen.patients&&seen.actions)mode='shared';if(mode!=='shared')return;if(view!=='form')render();else{renderBand();remoteCheck()}},deny));
   sub('patients','patients');sub('actions','actions');
   unsub.push(db.doc('config/targets').onSnapshot(sn=>{S.targets=sn.exists?plain(sn.data()):null;if(mode!=='shared')return;if(view!=='form')render();if(view==='tgt'&&!document.activeElement?.id?.startsWith('tg-'))renderTgtForm()},()=>{}));
   unsub.push(db.doc('config/members').onSnapshot(sn=>{const d=sn.exists?sn.data():null;members=d&&Array.isArray(d.emails)?d.emails:[];if(mode==='shared'&&view==='tgt')renderMembers()},()=>{}));
